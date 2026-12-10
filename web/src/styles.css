@@ -11,12 +11,19 @@
   --safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px);
   /* 下タブの浮かせ幅。safe-b はホームバー用の余白なので、そのぶん差し引く */
   --bar-b:max(12px,calc(var(--safe-b) - 14px));
+  /* 追加 2026-12-10（社内レビュー 20_ui 1-7）：文字用の濃い色。面・丸・点の色は今のまま、字だけ 4.5:1 を超える値に */
+  --green-ink:#1E7B34;--red-ink:#D70015;--blue-ink:#0057D9;--fa-ink:#B42318;--fm-ink:#0A5F86;
+  /* 変更：--mu を地（--bg）に直に置いても 4.5:1 を超える値に（#6E6E73 は 4.48:1） */
+  --mu:#5C5C61;
+  /* 追加：字の段（20_ui 1-14）。新しい部品とお金の画面から当てる */
+  --fs-xs:11px;--fs-s:12px;--fs-m:13px;--fs-l:15px;--fs-xl:17px;
 }
 @media (prefers-color-scheme: dark){:root{
   --bg:#0B0D14;--sfc:rgba(38,40,52,.55);--sfc2:#1E2030;--ink:#F5F5F7;--mu:#98989F;--mu2:#48484E;--hair:rgba(245,245,247,.10);--hair2:rgba(245,245,247,.06);
   --acc:#F0C400;--acc-ink:#F0C400;--acc-bg:rgba(240,196,0,.18);
   --blue:#5AA3FF;--blue-bg:rgba(90,163,255,.18);--green:#3DD16E;--green-bg:rgba(61,209,110,.16);--red:#FF6961;--red-bg:rgba(255,105,97,.16);--violet:#8E8CFF;--violet-bg:rgba(142,140,255,.18);--orange:#FFA939;--orange-bg:rgba(255,169,57,.18);--brown:#C99A78;--teal:#4FD0E6;--teal-bg:rgba(79,208,230,.18);
   --fa:#FF8080;--fa-bg:rgba(255,128,128,.2);--fm:#4FC3F7;--fm-bg:rgba(79,195,247,.2);--fr:#F0C400;--fr-bg:rgba(240,196,0,.22);
+  --green-ink:#3DD16E;--red-ink:#FF6961;--blue-ink:#5AA3FF;--fa-ink:var(--fa);--fm-ink:var(--fm);--mu:#98989F;
   --card-bd:1px solid rgba(255,255,255,.10);--card-sh:0 12px 40px -20px rgba(0,0,0,.8);--tab-bg:rgba(30,32,44,.6);
   --blob1:#1E3A8A;--blob2:#7A5A00;--blob3:#3B2A7A;--fld:rgba(255,255,255,.06);
 }}
@@ -84,13 +91,13 @@ a{color:inherit;text-decoration:none}
 .pill .ms{font-size:12px}
 /* ピルも同じ。下地を不透明にしてから色を重ねる */
 .pill{background-color:var(--sfc2)}
-.p-ok{background-image:linear-gradient(var(--green-bg),var(--green-bg));color:var(--green)}
+.p-ok{background-image:linear-gradient(var(--green-bg),var(--green-bg));color:var(--green-ink)}
 .p-wn{background-image:linear-gradient(var(--orange-bg),var(--orange-bg));color:var(--orange)}
 .p-acc{background-image:linear-gradient(var(--acc-bg),var(--acc-bg));color:var(--acc-ink)}
 .p-mu{background-image:linear-gradient(var(--hair2),var(--hair2));color:var(--mu)}
 .p-violet{background-image:linear-gradient(var(--violet-bg),var(--violet-bg));color:var(--violet)}
-.p-blue{background-image:linear-gradient(var(--blue-bg),var(--blue-bg));color:var(--blue)}
-.p-red{background-image:linear-gradient(var(--red-bg),var(--red-bg));color:var(--red)}
+.p-blue{background-image:linear-gradient(var(--blue-bg),var(--blue-bg));color:var(--blue-ink)}
+.p-red{background-image:linear-gradient(var(--red-bg),var(--red-bg));color:var(--red-ink)}
 .type{font-family:var(--num);font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:6px;color:#fff;white-space:nowrap}
 .ty-single{background:var(--blue)}.ty-qual{background:var(--violet)}.ty-final{background:var(--acc);color:#1C1B17}
 .chk{width:22px;height:22px;border-radius:999px;border:1.6px solid var(--mu2);flex-shrink:0;display:flex;align-items:center;justify-content:center}
@@ -164,7 +171,8 @@ a{color:inherit;text-decoration:none}
 .dtile b{font-size:20px;font-weight:700}
 .dtile small{font-size:10px;font-weight:700;opacity:.8;margin-top:2px}
 .ccard .cb{flex:1;min-width:0}
-.ccard .cn{font-size:14px;font-weight:700;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 大会名は 2 行まで折り返す（1 行で切ると「…」の前が同じ文字になり、どの大会か分からない） */
+.ccard .cn{font-size:14px;font-weight:700;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 .ccard .cm{font-size:11.5px;color:var(--mu);display:flex;gap:8px;margin-top:3px;align-items:center;white-space:nowrap;overflow:hidden}
 .ccard .cm .ms{font-size:13px}
 .prog{display:flex;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap}
@@ -227,7 +235,8 @@ a{color:inherit;text-decoration:none}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;padding:4px}
 .cell{height:52px;border-radius:12px;display:flex;flex-direction:column;align-items:center;padding-top:6px;font-family:var(--num);font-size:13px;font-weight:600;gap:4px;color:var(--ink)}
 .cell.o{color:var(--mu2)}
-.cell.today span{background:var(--ink);color:var(--bg);width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center}
+/* 日付の数字だけ。点の入れ物（.cdots）には当てない */
+.cell.today>span:first-child{background:var(--ink);color:var(--bg);width:24px;height:24px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center}
 .cell.sel{background:var(--sfc2);box-shadow:var(--card-sh);border:var(--card-bd)}
 .cdots{display:flex;gap:2px;height:5px}
 .cdots i{width:5px;height:5px;border-radius:999px}
@@ -237,14 +246,15 @@ a{color:inherit;text-decoration:none}
 .legend i{display:inline-block;width:8px;height:8px;border-radius:999px;margin-right:4px}
 .legend i+i{margin-left:-2px}
 /* money */
-.balcard{padding:16px 18px;background:radial-gradient(120% 120% at 0% 100%,rgba(40,167,69,.22),transparent 60%),var(--sfc)}
+.balcard{padding:16px;background:radial-gradient(120% 120% at 0% 100%,rgba(40,167,69,.22),transparent 60%),var(--sfc)}
 .balcard .big{font-size:38px;letter-spacing:-.04em}
 .balcard .big small{font-size:16px;font-weight:600;color:var(--mu);margin-right:3px}
 .av{width:34px;height:34px;border-radius:999px;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:12.5px;font-family:var(--num);flex-shrink:0}
-.av-a{background:var(--fa-bg);color:var(--fa)}.av-m{background:var(--fm-bg);color:var(--fm)}.av-r{background:var(--fr-bg);color:var(--acc-ink)}
-.who-chips{display:flex;gap:3px}
-.who-chips i{width:14px;height:14px;border-radius:999px;display:inline-block;opacity:.9}
-.wa{background:var(--fa)}.wm{background:var(--fm)}.wr{background:var(--fr)}
+.av-a{background:var(--fa-bg);color:var(--fa-ink)}.av-m{background:var(--fm-bg);color:var(--fm-ink)}.av-r{background:var(--fr-bg);color:var(--acc-ink)}
+.who-chips{display:flex;gap:4px}
+/* 誰の分か：色の点に頭文字を入れる（色だけで家庭を見分けさせない。リンカの金は押せる文字の金と同じ色のため） */
+.who-chips i{width:18px;height:18px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-family:var(--num);font-size:var(--fs-xs);font-weight:700;line-height:1;background-color:var(--sfc2)}
+.wa{background-image:linear-gradient(var(--fa-bg),var(--fa-bg));color:var(--fa-ink)}.wm{background-image:linear-gradient(var(--fm-bg),var(--fm-bg));color:var(--fm-ink)}.wr{background-image:linear-gradient(var(--fr-bg),var(--fr-bg));color:var(--acc-ink)}
 .btn{border-radius:999px;padding:7px 12px;font-size:12px;font-weight:700;border:var(--card-bd);background:var(--sfc);color:var(--ink);white-space:nowrap;display:inline-flex;align-items:center;gap:3px}
 .btn .ms{font-size:15px}
 /* sync indicator / toast */
@@ -267,7 +277,7 @@ a{color:inherit;text-decoration:none}
 .shd .ttl{font-size:16px;font-weight:700;flex:1;text-align:center}
 .shd .cancel{font-size:13px;color:var(--mu);min-width:60px}
 .shd .cancel.right{text-align:right}
-.shd .cancel.danger{color:var(--red)}
+.shd .cancel.danger{color:var(--red-ink)}
 .sbody{flex:1;overflow-y:auto;overflow-x:hidden;-webkit-overflow-scrolling:touch;padding:0 16px 8px}
 /* 下に保存ボタンが無いシートは、本文の下にホームバーぶんの余白を自分で持つ */
 .sbody.pb{padding-bottom:calc(14px + var(--safe-b))}
@@ -300,8 +310,10 @@ a{color:inherit;text-decoration:none}
 .tgl.on{background:var(--green)}
 .tgl.on::after{left:20px}
 .who{display:flex;gap:6px}
-.who .av{opacity:.4;border:2px solid transparent;cursor:pointer}
-.who .av.on{opacity:1;border-color:var(--ink)}
+/* 選んでいない丸も字が読める濃さのまま。選んだ丸は墨の輪＋右下の ✓（色や薄さだけで選択を伝えない） */
+.who .av{border:2px solid var(--hair);cursor:pointer;position:relative}
+.who .av.on{border-color:var(--ink)}
+.who .av.on::after{content:'check';font-family:'Material Symbols Rounded';font-size:10px;font-weight:700;position:absolute;right:-4px;bottom:-4px;width:14px;height:14px;border-radius:999px;background:var(--ink);color:var(--bg);display:flex;align-items:center;justify-content:center;line-height:1}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
 .chip{font-size:12px;font-weight:600;padding:6px 12px;border-radius:999px;border:var(--card-bd);background:var(--sfc);color:var(--mu);white-space:nowrap;display:inline-flex;align-items:center;gap:4px}
 .chip.on{background:var(--ink);color:var(--bg);border-color:transparent}
@@ -328,18 +340,21 @@ a{color:inherit;text-decoration:none}
 .rline:first-child{border-top:0}
 .rline input.amt{font-family:var(--num);font-weight:700;font-size:16px;width:96px;flex-shrink:0;background:var(--fld);border:1px solid var(--hair);border-radius:9px;padding:6px 8px;text-align:right;color:var(--ink);outline:none}
 .rline input.nm{flex:1;min-width:0;font-size:13px;background:var(--fld);border:1px solid var(--hair);border-radius:9px;padding:7px 8px;color:var(--ink);outline:none}
-.rline .del{color:var(--mu2)}
+.rline .del{color:var(--mu)}
 .rtotal{display:flex;justify-content:space-between;align-items:baseline;padding:10px 0 2px;border-top:1px solid var(--hair)}
 .rtotal .big{font-size:26px}
-.split{display:flex;gap:8px;margin-top:8px}
-.split>div,.split>button{flex:1;background:var(--fld);border:1px solid var(--hair);border-radius:12px;padding:8px 10px;display:flex;align-items:center;gap:8px}
-.split .n{font-weight:700;font-size:14px}
-.split small{font-size:10.5px;color:var(--mu);display:block;line-height:1.1;white-space:nowrap}
-.split>div>div,.split>button>div{min-width:0}
+/* 各家庭の負担：3 つを必ず同じ幅に（grid の 3 等分）。中身は 2 段（丸と名前／金額）にして、金額に箱の幅を全部使わせる */
+.split{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.split>div{min-width:0;background:var(--fld);border:1px solid var(--hair);border-radius:12px;padding:8px;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.split .who1{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%}
+.split .who1 .av{width:20px;height:20px;font-size:var(--fs-xs)}
+.split .who1 small{font-size:var(--fs-s);color:var(--mu);line-height:1.3;min-width:0;overflow-wrap:anywhere}
+.split .n{font-weight:700;font-size:var(--fs-l);white-space:nowrap;line-height:1.2}
+.split-note{font-size:var(--fs-s);color:var(--mu);line-height:1.5;margin-top:4px}
 .calc{padding:12px 16px}
 .crow{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:13px}
 .crow .lb{color:var(--mu);display:flex;align-items:center;gap:6px}
-.crow .lb small{color:var(--mu2);font-size:11px}
+.crow .lb small{color:var(--mu);font-size:var(--fs-xs)}
 .crow .v{font-family:var(--num);font-weight:600}
 .crow.tot{border-top:1px solid var(--hair);margin-top:4px;padding-top:10px}
 .crow.tot .v{font-size:20px;font-weight:700}
@@ -473,3 +488,107 @@ body.sheet-open .blobs,body.sheet-open .tabbar,body.sheet-open .fab{display:none
 .toast.err .tclose{flex-shrink:0;width:32px;height:32px;border-radius:999px;display:flex;align-items:center;justify-content:center;color:inherit;opacity:.8}
 .toast.err .tclose .ms{font-size:18px}
 .pin input{letter-spacing:.3em}
+
+/* ---- お金：誰が誰にいくら・精算の区切り（2026-12-10。値は今の部品の段にそろえた：余白 4 の倍数、角丸 12／999、字 --fs-*） ---- */
+.sendhd{display:flex;align-items:center;gap:12px;margin-bottom:4px}
+.sendhd .kicker{flex:1}
+.myline{font-size:var(--fs-m);line-height:1.5;padding:4px 0 8px;overflow-wrap:anywhere}
+.sendrow{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:8px 0;border-top:1px solid var(--hair2);text-align:left}
+.sendhd + .sendrow,.myline + .sendrow{border-top:0}
+.sendrow .t{flex:1;min-width:0;font-size:14px;font-weight:600;line-height:1.35}
+.sendrow .t small{display:block;font-size:var(--fs-s);font-weight:500;color:var(--mu);white-space:normal}
+/* 送金＝支払いの金額なので符号なしの墨。20px はお金のカードの「行」の段（主役 38 と行 15 の間。送金が主役のため） */
+.sendrow .v{font-family:var(--num);font-size:20px;font-weight:700;white-space:nowrap;letter-spacing:-.02em}
+.sendrow>.ms{color:var(--mu);font-size:18px;flex-shrink:0}
+.sendrow.me .t{color:var(--ink)}
+.sendrow.me{background:linear-gradient(90deg,var(--blue-bg),transparent 70%);margin:0 -12px;padding:8px 12px;width:calc(100% + 24px);border-radius:12px}
+.paircalc{border-top:1px solid var(--hair2);padding:8px 0;font-size:var(--fs-m)}
+.paircalc .pc-hd{font-weight:700;margin-bottom:4px}
+.paircalc .pc-row{display:flex;gap:8px;justify-content:space-between;line-height:1.6}
+.paircalc .pc-row span:first-child{min-width:0;overflow-wrap:anywhere}
+.paircalc .n{font-family:var(--num);white-space:nowrap}
+.paircalc .pc-tot{border-top:1px solid var(--hair);margin-top:4px;padding-top:4px;font-weight:700}
+.settlebar{display:flex;align-items:center;gap:12px;border-top:1px solid var(--hair2);margin-top:8px;padding-top:12px}
+.settlebar .lastst{flex:1;min-width:0;font-size:var(--fs-s);color:var(--mu);line-height:1.4;overflow-wrap:anywhere}
+.settlebar .btn{min-height:36px}
+.allclear{padding:4px 0;font-size:16px;font-weight:700;color:var(--green-ink);display:flex;align-items:center;gap:4px}
+/* 「ここまで精算済み」の線：字は濃い緑、線は面の緑（線は飾りなので 3:1 で足りる） */
+.cutline{display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--hair2);font-size:var(--fs-s);font-weight:700;color:var(--green-ink)}
+.cutline::before,.cutline::after{content:"";flex:0 0 16px;border-top:1.5px dashed var(--green)}
+.cutline::after{flex:1}
+.cutline span{min-width:0;overflow-wrap:anywhere;line-height:1.35}
+.cutline small{display:block;font-weight:500;color:var(--mu)}
+.lrow .meta .sub.wrap{white-space:normal;overflow:visible}
+/* 内訳の行の右下「この行のあと」は、どう相殺されたかの答え。いちばん小さい字にしない */
+.lrow .after{font-size:var(--fs-s);font-weight:600;color:var(--ink);white-space:nowrap}
+.lrow .rt.col{flex-direction:column;align-items:flex-end;gap:0}
+.mv-pos{color:var(--green-ink)}.mv-neg{color:var(--red-ink)}
+.tot-row{border-top:1.5px solid var(--hair)}
+.confirm{margin-top:12px;padding:12px 16px;border-radius:12px;border:1px solid var(--hair);display:flex;flex-direction:column;gap:4px;font-size:var(--fs-m);line-height:1.55;color:var(--mu)}
+.confirm b{color:var(--ink);font-size:14px}
+.confirm.on{border-color:var(--green);background:var(--green-bg)}
+/* やることの家庭ごとの払い方（立て替え／自分で払った／払わない）。
+   3 つを等分にすると「リンカが立て替え」だけ狭くて 2 行に割れるので、字の長さで幅を分ける */
+.payrow{display:flex;flex-direction:column;gap:4px;padding:8px 0;border-top:1px solid var(--hair2)}
+.payrow:first-of-type{border-top:0}
+.payrow .payhd{display:flex;justify-content:space-between;gap:8px;font-size:var(--fs-m)}
+.payrow .payhd .n{font-family:var(--num);font-weight:600;white-space:nowrap}
+.payrow .seg.sm button{flex:1 1 auto;font-size:var(--fs-s);padding:8px;white-space:nowrap;line-height:1.25;min-height:36px}
+.fld .lb.wide{width:auto;min-width:74px;white-space:nowrap}
+
+/* ---- 見た目の直し（2026-12-10 社内レビュー 20_ui・40_design） ---- */
+/* 押せない見出しの右の字（「今年 ¥…」）。押せる「追加 ›」と同じ金色・矢印にしない */
+.sec-hd .stat{font-size:var(--fs-s);color:var(--mu);font-weight:600;font-family:var(--num)}
+/* 見出しの右の「＋ 記録する」。お金の画面は右下の＋をやめ、ここに置く（右寄せの金額にかぶせない） */
+.hd .acts{display:flex;align-items:center;gap:8px}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:transparent;height:36px;padding:0 16px;font-size:var(--fs-m);position:relative}
+.btn.pri::before{content:"";position:absolute;inset:-4px}
+.btn.pri .ms{font-size:18px}
+/* 右下の＋がある画面は、いちばん下の行が＋の下に入らないだけ余白を足す（タブ 64＋間 16＋＋ 54＋間 24） */
+.page:has(> .fab){padding-bottom:calc(var(--bar-b) + 158px)}
+/* 切り替え（.seg）を見出しの下に置くとき */
+.seg.inline{margin:0 2px 8px}
+/* キーボード・読み上げ用のフォーカス（指の操作では出ない） */
+:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.av.sm{width:26px;height:26px;font-size:var(--fs-xs)}
+.split .who1 .av.sm{width:20px;height:20px}
+.nb{white-space:nowrap}
+/* 内訳の頭の家庭の切り替え：3 つを幅いっぱいで等分（中央寄せの入れ物だと字の幅まで縮んで重なる） */
+.baltabs{margin:4px 0 12px}
+.baltabs .seg{margin:0}
+/* 小さい丸（26px）の ✓ は字にかからないよう外へ寄せる */
+.who .av.sm.on::after{width:12px;height:12px;font-size:9px;right:-6px;bottom:-6px}
+
+/* ---- 見直し 2026-12-10（50_recheck.md）の直し ---- */
+/* P2-1 負担の箱：「（払った）」で名前が 2 行になっても金額の高さをそろえる */
+.split .n{margin-top:auto}
+/* P2-3 前回の精算：名前の途中で折らない */
+.settlebar .lastst{overflow-wrap:normal;word-break:keep-all;line-break:strict}
+/* P2-6 円の記号は数字の前 */
+.yen{font-family:var(--num);color:var(--mu);font-size:14px;font-weight:600;flex-shrink:0;margin-right:-4px}
+.rline .yen{margin-right:-6px}
+.crow .v{display:flex;align-items:center;gap:6px}
+/* P2-13 選ぶ欄：字が ▼ の下に入らないように */
+.fld select{padding-right:36px;text-overflow:ellipsis}
+/* P2-2 大会一覧：棒は左、状態のピルは右 */
+.prog .dots + small + .pill{margin-left:auto}
+/* 組の式：＋の意味 */
+.paircalc .pc-hd small{display:block;font-weight:500;color:var(--mu);font-size:11px}
+.pc-open{display:flex;align-items:center;gap:2px;margin-top:4px;font-size:12px;font-weight:600;color:var(--acc-ink)}
+.pc-open .ms{font-size:16px}
+
+/* 精算のしかた（送金の行を押した詳細）：押した送金の強調・まとめ方の小さな図と式 */
+.plan-send .v{font-size:17px;font-weight:700}
+.plan-send.on{background:linear-gradient(90deg,var(--blue-bg),transparent 75%);margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:12px}
+.plan-route{padding:10px 0;border-top:1px solid var(--hair2)}
+.plan-route:first-child{border-top:0}
+.plan-fig{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;font-size:12.5px;font-weight:700}
+.plan-fig span{padding:2px 8px;border-radius:999px;background:var(--fld);border:1px solid var(--hair)}
+.plan-fig i{font-style:normal;font-family:var(--num);font-weight:600;color:var(--mu);font-size:11.5px;white-space:nowrap}
+.plan-fig em{font-style:normal;color:var(--acc-ink);margin:0 2px}
+.plan-say{font-size:12.5px;color:var(--mu);line-height:1.55;margin-top:6px}
+.plan-eq{display:flex;flex-direction:column;gap:2px;padding:8px 0;border-top:1px solid var(--hair2);font-size:13px}
+.plan-eq .lb{font-weight:700}
+.plan-eq .n{font-family:var(--num);color:var(--mu);overflow-wrap:anywhere}
+.plan-eq .n b{color:var(--ink)}
+.plan-eq.on .lb{color:var(--blue-ink,var(--blue))}

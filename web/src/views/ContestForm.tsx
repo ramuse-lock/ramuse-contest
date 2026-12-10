@@ -57,7 +57,7 @@ export function ContestForm({ contest }: { contest?: Contest }) {
   async function remove() {
     if (!contest) return;
     const name = contest.コンテスト名;
-    if (!confirm(`「${name}」を削除します。\nやること${myTasks.length}件も消えます（台帳の記録は残ります）。\n元に戻せません。よろしいですか？`)) return;
+    if (!confirm(`「${name}」を削除します。\nやること${myTasks.length}件も消えます（支払いの記録は残ります）。\n元に戻せません。よろしいですか？`)) return;
     if (!confirm(`本当に削除しますか？\n${fmtMD(contest.開催日)} ${name}`)) return;
     setBusy(true);
     try { await deleteContest(contest.ID); closeModal(); go('/contests'); } catch { /* */ } finally { setBusy(false); }
@@ -162,7 +162,7 @@ export function ContestForm({ contest }: { contest?: Contest }) {
             <div class="tpl">
               <span class="tile t-blue"><Icon name="music_note" /></span>
               <div class="tt">音源</div>
-              <div class="tpl-ctl"><Seg small options={[{ v: '事前提出', label: '事前提出' }, { v: '当日CD', label: '当日CD' }, { v: '不要', label: '不要' }]} value={tpl.music} onChange={(v) => setTpl({ ...tpl, music: v })} /></div>
+              <div class="tpl-ctl"><Seg small options={[{ v: '事前提出', label: '事前提出' }, { v: '当日CD', label: 'CD持参' }, { v: '不要', label: '不要' }]} value={tpl.music} onChange={(v) => setTpl({ ...tpl, music: v })} /></div>
             </div>
             {tpl.music === '事前提出' && (
               <div class="tpl sub"><div class="tt light">提出期限<small>カレンダーにも入ります</small></div><div class="tpl-ctl"><input type="date" value={tpl.musicDl} onInput={(e) => setTpl({ ...tpl, musicDl: (e.target as HTMLInputElement).value })} /></div></div>
@@ -173,7 +173,7 @@ export function ContestForm({ contest }: { contest?: Contest }) {
             <div class="tpl">
               <span class="tile t-green"><Icon name="payments" /></span>
               <div class="tt">エントリー費<small>1人あたり</small></div>
-              <div class="tpl-ctl"><input class="amt-in" type="number" inputMode="numeric" placeholder="¥" value={tpl.fee} onInput={(e) => setTpl({ ...tpl, fee: (e.target as HTMLInputElement).value })} /><Seg small options={[{ v: '事前', label: '事前' }, { v: '当日', label: '当日' }]} value={tpl.feeMode} onChange={(v) => setTpl({ ...tpl, feeMode: v })} /></div>
+              <div class="tpl-ctl"><span class="yen">¥</span><input class="amt-in" type="number" inputMode="numeric" placeholder="0" value={tpl.fee} onInput={(e) => setTpl({ ...tpl, fee: (e.target as HTMLInputElement).value })} /><Seg small options={[{ v: '事前', label: '事前' }, { v: '当日', label: '当日' }]} value={tpl.feeMode} onChange={(v) => setTpl({ ...tpl, feeMode: v })} /></div>
             </div>
             {tpl.fee && tpl.feeMode === '事前' && (
               <div class="tpl sub"><div class="tt light">振込期限</div><div class="tpl-ctl"><input type="date" value={tpl.feeDl} onInput={(e) => setTpl({ ...tpl, feeDl: (e.target as HTMLInputElement).value })} /></div></div>
@@ -181,7 +181,7 @@ export function ContestForm({ contest }: { contest?: Contest }) {
             <div class="tpl">
               <span class="tile t-green"><Icon name="confirmation_number" /></span>
               <div class="tt">観覧費<small>大人 1人あたり</small></div>
-              <div class="tpl-ctl"><input class="amt-in" type="number" inputMode="numeric" placeholder="¥" value={tpl.view} onInput={(e) => setTpl({ ...tpl, view: (e.target as HTMLInputElement).value, viewMode: tpl.viewMode === '不要' ? '当日' : tpl.viewMode })} /><Seg small options={[{ v: '事前', label: '事前' }, { v: '当日', label: '当日' }, { v: '不要', label: '不要' }]} value={tpl.viewMode} onChange={(v) => setTpl({ ...tpl, viewMode: v })} /></div>
+              <div class="tpl-ctl"><span class="yen">¥</span><input class="amt-in" type="number" inputMode="numeric" placeholder="0" value={tpl.view} onInput={(e) => setTpl({ ...tpl, view: (e.target as HTMLInputElement).value, viewMode: tpl.viewMode === '不要' ? '当日' : tpl.viewMode })} /><Seg small options={[{ v: '事前', label: '事前' }, { v: '当日', label: '当日' }, { v: '不要', label: '不要' }]} value={tpl.viewMode} onChange={(v) => setTpl({ ...tpl, viewMode: v })} /></div>
             </div>
             {tpl.view && tpl.viewMode === '事前' && (
               <div class="tpl sub"><div class="tt light">申込・振込期限<small>カレンダーにも入ります</small></div><div class="tpl-ctl"><input type="date" value={tpl.viewDl} onInput={(e) => setTpl({ ...tpl, viewDl: (e.target as HTMLInputElement).value })} /></div></div>

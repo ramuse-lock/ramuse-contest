@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { IS_KID } from '../api';
-import { upcoming, tasks, today, eventsOn, contests } from '../store';
+import { upcoming, tasks, today, eventsOn, contests, bundle } from '../store';
 import { tasksOf, daysUntil, fmtMD, fmtDow, fmtLong, progress, addDays, fmtDay, evColor, evTime, evTitle, isNotice, taskAmount, yen, MONEY_KINDS, participation, PARTICIPATION_LABEL, taskPriceLabel } from '../model';
 import type { Contest, Task } from '../types';
 import { Icon, Pill, TypeBadge, SectionHead, Empty } from '../ui';
@@ -20,7 +20,8 @@ export function Home() {
         </span>
         <span class="date">{fmtLong(today.value)}</span>
       </div>
-      {ups.length ? <Tickets list={ups} /> : <Empty>予定している大会はありません</Empty>}
+      {/* 読み込み中は「ありません」を出さない（見直し P2-14） */}
+      {ups.length ? <Tickets list={ups} /> : bundle.value ? <Empty>予定している大会はありません</Empty> : null}
       <Week />
     </>
   );
@@ -99,13 +100,14 @@ function Week() {
     <div class="sec">
       <SectionHead title="今週" more="カレンダー" onMore={() => go('/calendar')} />
       <div class="glass" style="padding:6px 14px 8px">
-        {rows.length === 0 && <Empty>この1週間に予定はありません</Empty>}
+        {rows.length === 0 && bundle.value && <Empty>この1週間に予定はありません</Empty>}
         {rows.map((r) => (
           <div class={`day${r.d === today.value ? ' today' : ''}`}>
             <div class="dcol"><b>{fmtDay(r.d)}</b><small>{r.d === today.value ? '今日' : fmtDow(r.d)}</small></div>
             <div class="ev">
               {r.cs.map((c) => (
-                <button class="evi" onClick={() => go(`/contest/${encodeURIComponent(c.ID)}`)}>
+                // 大会名は省略しない（折り返す）
+                <button class="evi pay" onClick={() => go(`/contest/${encodeURIComponent(c.ID)}`)}>
                   <i class="c-acc" /><span class="tm">{c.集合時間 || c.開始時間 || '大会'}</span>
                   <span class="tt"><b>{c.コンテスト名}</b>{c.会場 && <small>{c.会場}</small>}</span>
                 </button>

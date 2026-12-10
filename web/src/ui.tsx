@@ -1,7 +1,7 @@
 // 小さな共通部品
 import type { ComponentChildren } from 'preact';
 import { useRef } from 'preact/hooks';
-import { famClass, famJa } from './model';
+import { famClass, famJa, yen as yenFmt } from './model';
 
 export function Icon({ name, fill = false, className = '', style }: { name: string; fill?: boolean; className?: string; style?: string }) {
   return <span class={`ms${fill ? ' f' : ''} ${className}`} style={style} aria-hidden="true">{name}</span>;
@@ -26,7 +26,7 @@ export function TypeBadge({ round }: { round: string }) {
 
 export function Avatar({ fam, small = false, on, onClick }: { fam: string; small?: boolean; on?: boolean; onClick?: () => void }) {
   return (
-    <span class={`av av-${famClass(fam)}${on ? ' on' : ''}`} style={small ? 'width:26px;height:26px;font-size:10.5px' : ''} title={famJa(fam)} onClick={onClick} role={onClick ? 'button' : undefined}>
+    <span class={`av av-${famClass(fam)}${on ? ' on' : ''}${small ? ' sm' : ''}`} title={famJa(fam)} onClick={onClick} role={onClick ? 'button' : undefined}>
       {fam.slice(0, 1)}
     </span>
   );
@@ -45,7 +45,8 @@ export function OnePicker({ fams, value, onChange, small = false }: { fams: stri
 }
 
 export function WhoChips({ fams }: { fams: string[] }) {
-  return <span class="who-chips">{fams.map((f) => <i class={`w${famClass(f)}`} title={famJa(f)} />)}</span>;
+  // 頭文字を入れる（色だけで誰の分かを伝えない）。読み上げには「ミハ・リンカの分」と読ませる
+  return <span class="who-chips" role="img" aria-label={`${fams.map(famJa).join('・')}の分`}>{fams.map((f) => <i class={`w${famClass(f)}`} title={famJa(f)} aria-hidden="true">{f.slice(0, 1)}</i>)}</span>;
 }
 
 export function Check({ on, onClick }: { on: boolean; onClick?: (e: Event) => void }) {
@@ -56,7 +57,25 @@ export function SectionHead({ title, more, onMore }: { title: string; more?: str
   return (
     <div class="sec-hd">
       <span class="kicker">{title}</span>
-      {more && <button class="more" onClick={onMore}>{more}<Icon name="chevron_right" /></button>}
+      {/* 押して何か起きるときだけ金色と › にする。押せない数字は灰色の字 */}
+      {more && (onMore ? <button class="more" onClick={onMore}>{more}<Icon name="chevron_right" /></button> : <span class="stat">{more}</span>)}
+    </div>
+  );
+}
+
+/** 各家庭の負担の箱（3 等分・2 段）。見出し「各家庭の負担」と、端数の注記（あれば）つき */
+export function Split({ fams, values, note, title = '各家庭の負担', style }: { fams: string[]; values: Record<string, number>; note?: (f: string) => string; title?: string; style?: string }) {
+  return (
+    <div style={style}>
+      {title && <div class="kicker" style="margin-top:8px">{title}</div>}
+      <div class="split">
+        {fams.map((f) => (
+          <div>
+            <span class="who1"><Avatar fam={f} small /><small>{famJa(f)}{note ? note(f) : ''}</small></span>
+            <span class="n">{yenFmt(values[f] || 0)}</span>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }

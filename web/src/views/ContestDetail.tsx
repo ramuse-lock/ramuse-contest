@@ -2,7 +2,7 @@ import { IS_KID } from '../api';
 import { contests, tasks, today, past, ledger, families } from '../store';
 import { tasksOf, daysUntil, fmtMD, fmtDow, docsOf, taskIcon, taskAmount, taskAmountText, yen, MONEY_KINDS, contestStatus, participation, PARTICIPATION_LABEL, owedOf, num, famJa, ledgerIcon } from '../model';
 import type { Task, Ledger } from '../types';
-import { Icon, Pill, TypeBadge, Glass, Check, SectionHead, Avatar } from '../ui';
+import { Icon, Pill, TypeBadge, Glass, Check, SectionHead, Split } from '../ui';
 import { go } from '../router';
 import { resultTone, resultIcon } from './Contests';
 import { openModal } from '../modal';
@@ -152,7 +152,8 @@ function TaskRow({ t }: { t: Task }) {
         )}
         {t.メモ && <small>{t.メモ}</small>}
       </div>
-      {t.済 ? <Pill tone="p-ok">済</Pill>
+      {/* 済はチェックで分かるのでピルは出さない（子供用はチェックが無いので出す） */}
+      {t.済 ? (IS_KID ? <Pill tone="p-ok">済</Pill> : null)
         : t.当日 ? <Pill tone="p-violet">当日</Pill>
         : st >= 0 ? <Pill tone={st <= 7 ? 'p-wn' : 'p-mu'} icon={st <= 7 ? 'alarm' : undefined}>{st === 0 ? '今日から' : `開始まで${st}日`}</Pill>
         : !isNaN(dl) ? <Pill tone={dl <= 7 ? 'p-wn' : 'p-mu'} icon={dl <= 7 ? 'alarm' : undefined}>{dl < 0 ? '期限切れ' : dl === 0 ? '今日' : `あと${dl}日`}</Pill>
@@ -184,9 +185,7 @@ function MoneySection({ contestId }: { contestId: string }) {
             <div class="t" style="font-weight:700">合計<small>{spend.length}件</small></div>
             <div class="v" style="font-size:18px">{yen(total)}</div>
           </div>
-          <div class="split" style="margin:0 0 10px">
-            {fams.map((f) => <div><Avatar fam={f} small on /><div><span class="n">{yen(byFam[f])}</span><small>{famJa(f)}</small></div></div>)}
-          </div>
+          <Split fams={fams} values={byFam} style="margin:0 0 12px" />
           {spend.map((l) => <LedgerLine l={l} />)}
         </Glass>
       )}
@@ -201,7 +200,7 @@ function LedgerLine({ l }: { l: Ledger }) {
       <span class={`tile ${tile}`}><Icon name={icon} /></span>
       <span class="nm">{l.内容}</span>
       <span class="meta">
-        <span class="sub">{fmtMD(l.日付)} {fmtDow(l.日付)} · {famJa(l.支払者)}払</span>
+        <span class="sub">{fmtMD(l.日付)} {fmtDow(l.日付)} · {famJa(l.支払者)}が払った</span>
         <span class="rt"><span class="amt">{yen(l.合計)}</span></span>
       </span>
     </button>

@@ -67,13 +67,14 @@ function Card({ c, pastMode }: { c: Contest; pastMode: boolean }) {
           </div>
         ) : (
           <div class="prog">
-            {part !== 'confirmed' && <Pill tone="p-mu" icon={part === 'unentered' ? 'edit_note' : 'hourglass_empty'}>{PARTICIPATION_LABEL[part]}</Pill>}
+            {/* 進み具合の棒はいつも左端（大会名の下）にそろえ、状態のピルは右へ（見直し P2-2）。未エントリーはオレンジ */}
             {!IS_KID && pg.total > 0 && <><span class="dots">{ts.map((t) => <i class={t.済 ? 'on' : ''} />)}</span><small>{pg.done}/{pg.total}</small></>}
+            {part !== 'confirmed' && <Pill tone={part === 'unentered' ? 'p-wn' : 'p-mu'} icon={part === 'unentered' ? 'edit_note' : 'hourglass_empty'}>{PARTICIPATION_LABEL[part]}</Pill>}
             {IS_KID && c.集合時間 && <small>受付開始 {c.集合時間}</small>}
             {orderText(c) && <Pill tone="p-blue" icon="format_list_numbered">{orderText(c)}</Pill>}
             {!IS_KID && near && daysUntil(near.期限日, today.value) <= 14
               ? <Pill tone="p-wn" icon="alarm">{fmtMonthDay(near.期限日)} {shortName(near.名前)}</Pill>
-              : dayItem ? <Pill tone="p-violet" icon="album">当日CD</Pill>
+              : dayItem ? <Pill tone="p-violet" icon="album">音源CDは当日持参</Pill>
               : (!IS_KID && fee) ? <Pill tone="p-mu">{taskPriceLabel(fee)} 当日</Pill>
               : null}
           </div>

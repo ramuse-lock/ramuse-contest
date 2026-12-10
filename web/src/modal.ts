@@ -7,11 +7,13 @@ export type ModalState =
   | { type: 'contest'; contest?: Contest }
   | { type: 'task'; contestId: string; task?: Task; markDone?: boolean; preset?: Partial<Task> }
   | { type: 'ledger-choose'; contestId?: string }
-  | { type: 'receipt'; contestId?: string; kind?: 'receipt' | 'car' | 'other' }
-  | { type: 'car'; contestId?: string }
-  | { type: 'settle'; from?: string; to?: string; amount?: number }
+  | { type: 'receipt'; contestId?: string; kind?: 'receipt' | 'car' | 'other'; edit?: Ledger }
+  | { type: 'car'; contestId?: string; edit?: Ledger }
+  | { type: 'settle'; from?: string; to?: string; amount?: number; suggest?: { from: string; to: string; amount: number }[] }
   | { type: 'ledger-detail'; ledger: Ledger }
-  | { type: 'balance'; fam: string };
+  | { type: 'balance'; fam: string }
+  | { type: 'pair'; a: string; b: string }
+  | { type: 'plan'; from?: string; to?: string };
 
 export const modals = signal<ModalState[]>([]);
 export const openModal = (s: ModalState) => { modals.value = [...modals.value, s]; };

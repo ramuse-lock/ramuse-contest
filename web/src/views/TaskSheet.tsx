@@ -1,9 +1,10 @@
 // やることの追加・編集。お金のやることを「済」にすると台帳へ1行足せる
 import { useState } from 'preact/hooks';
-import { families, today, contests, ledger, saveTasks, deleteTask, saveLedger } from '../store';
-import { famJa, uid, yen, num, MONEY_KINDS, breakdownOf, familyAmount, taskAmount, itemsOf, goesToCalendar } from '../model';
+import { families, today, contests, ledger, saveTasks, deleteTask, saveLedger, deleteLedger } from '../store';
+import { famJa, uid, yen, num, MONEY_KINDS, breakdownOf, familyAmount, taskAmount, itemsOf, goesToCalendar, payMapOf, fmtMD } from '../model';
+import type { PayStatus } from '../model';
 import type { Task, TaskKind, Ledger, LedgerItem, TaskBreakdown } from '../types';
-import { Sheet, Field, Seg, Toggle, Icon, Glass, WhoPicker, OnePicker, BusyLabel } from '../ui';
+import { Sheet, Field, Seg, Toggle, Icon, Glass, OnePicker, BusyLabel } from '../ui';
 import { closeModal, lastPayer, rememberPayer } from '../modal';
 
 const KINDS: { v: TaskKind; label: string; icon: string }[] = [
@@ -30,19 +31,36 @@ export function TaskSheet({ contestId, task, markDone, preset }: { contestId: st
     types: [{ label: '大人', price: num(t.単価) }],
     qty: Object.fromEntries(fams.map((f) => [f, { 大人: 1 }])),
   });
-  // 計算に使う「いまの形」。each なら内訳を持ち、単価×数量は空にする（二重に持たない）
-  const eff: Task = mode === 'each' ? { ...t, 内訳JSON: bk, 単価: '', 数量: '' } : { ...t, 内訳JSON: '' };
-  const amount = taskAmount(eff);
-
   // すでに台帳に載っている行（あれば）。編集で内容が変わったら、この行を書き直す
   const linked = t.台帳ID ? ledger.value.find((l) => l.ID === t.台帳ID) : undefined;
   const linkedItems = linked ? itemsOf(linked) : [];
+  // 台帳ID はあるのに行が無い（台帳の側で消された）
+  const orphan = !!t.台帳ID && !linked;
+  const [relog, setRelog] = useState(false);
 
-  const willLog = isMoney && eff.済 && !(task?.済) && !eff.台帳ID && amount > 0;
-  const [logIt, setLogIt] = useState(true);
+  // 家庭ごとの払い方。内訳JSON の pay があればそれ。無ければ：台帳に載っている家庭＝立て替え、載っていない家庭＝自分で払った／
+  // 済なのに台帳に無い（以前の「載せない」）＝全員 自分で払った／それ以外（はじめて済にする）＝全員 立て替え
+  const [pay, setPay] = useState<Record<string, PayStatus>>(() => {
+    const m = task ? payMapOf(task) : null;
+    return Object.fromEntries(fams.map((f) => {
+      if (m) return [f, m[f] || 'tate'];
+      if (linked) return [f, linkedItems.some((i) => i.targets.includes(f)) ? 'tate' : (breakdownOf(task!) && familyAmount(task!, f) <= 0 ? 'none' : 'self')];
+      if (task?.済 && !task.台帳ID) return [f, 'self'];
+      return [f, 'tate'];
+    }));
+  });
+  const payStored = Object.fromEntries(fams.filter((f) => pay[f] && pay[f] !== 'tate').map((f) => [f, pay[f] as 'self' | 'none']));
+  const hasPay = Object.keys(payStored).length > 0;
+  // 計算に使う「いまの形」。each なら内訳を持ち、単価×数量は空にする（二重に持たない）。
+  // みんな同じでも、払い方に「自分で払った／払わない」があれば types:[] の内訳JSON に pay だけ持つ（子供用には元から出ない＝単価があるため）
+  const eff: Task = mode === 'each'
+    ? { ...t, 内訳JSON: hasPay ? { ...bk, pay: payStored } : { types: bk.types, qty: bk.qty }, 単価: '', 数量: '' }
+    : { ...t, 内訳JSON: hasPay ? { types: [], qty: {}, pay: payStored } : '' };
+  const amount = taskAmount(eff);
+
   const [payer, setPayer] = useState(linked?.支払者 || lastPayer('Rinka'));
-  const [targets, setTargets] = useState<string[]>(
-    linkedItems.length ? fams.filter((f) => linkedItems.some((i) => i.targets.includes(f))) : fams);
+  // 台帳の行の日付＝払った日。初期値は 済日、無ければ今日（以前は済にした日＝今日で入っていた）
+  const [payDate, setPayDate] = useState(linked?.日付 || t.済日 || today.value);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof Task, v: unknown) => setT({ ...t, [k]: v } as Task);
   const canSave = t.名前.trim().length > 0;
@@ -72,39 +90,46 @@ export function TaskSheet({ contestId, task, markDone, preset }: { contestId: st
   const setQty = (f: string, label: string, v: number) =>
     setBk({ ...bk, qty: { ...bk.qty, [f]: { ...(bk.qty[f] || {}), [label]: Math.max(0, v || 0) } } });
 
-  // 台帳の明細：家庭ごとに1行。内訳があれば「大人×2・子供×1」を行に書き、金額はその家庭ぶん
-  const buildItems = (): LedgerItem[] => mode === 'each'
-    ? fams.filter((f) => familyAmount(eff, f) > 0).map((f) => {
-        const q = bk.qty[f] || {};
-        const parts = bk.types.filter((ty) => num(q[ty.label]) > 0).map((ty) => `${ty.label}×${q[ty.label]}`).join('・');
-        return { label: `${t.名前} ${parts}（${famJa(f)}）`, amount: familyAmount(eff, f), targets: [f] };
-      })
-    : (num(t.単価) > 0 ? targets.map((f) => ({ label: `${t.名前}（${famJa(f)}）`, amount: num(t.単価), targets: [f] })) : []);
-  // 載せてある台帳の行と、いまの内容が違うか（違えば保存時に書き直す）
+  // 台帳の明細：立て替えの家庭ごとに1行。内訳があれば「大人×2・子供×1」を行に書き、金額はその家庭ぶん
+  const famAmt = (f: string) => (mode === 'each' ? familyAmount(eff, f) : num(t.単価));
+  const buildItems = (): LedgerItem[] => fams.filter((f) => pay[f] === 'tate' && famAmt(f) > 0).map((f) => {
+    if (mode !== 'each') return { label: `${t.名前}（${famJa(f)}）`, amount: num(t.単価), targets: [f] };
+    const q = bk.qty[f] || {};
+    const parts = bk.types.filter((ty) => num(q[ty.label]) > 0).map((ty) => `${ty.label}×${q[ty.label]}`).join('・');
+    return { label: `${t.名前} ${parts}（${famJa(f)}）`, amount: famAmt(f), targets: [f] };
+  });
   const newItems = isMoney ? buildItems() : [];
-  const willUpdate = !!linked && newItems.length > 0 && JSON.stringify(linkedItems) !== JSON.stringify(newItems);
+  const newTotal = newItems.reduce((s, i) => s + i.amount, 0);
+  // 台帳との関係：書き直す／消す（全員 自分で払った・払わない）／新しく載せる
+  const showPay = isMoney && (eff.済 || !!linked);
+  const willDelete = isMoney && !!linked && eff.済 && newItems.length === 0;
+  const willUpdate = isMoney && !!linked && newItems.length > 0
+    && (JSON.stringify(linkedItems) !== JSON.stringify(newItems) || linked.支払者 !== payer || linked.日付 !== payDate);
+  const willLog = isMoney && eff.済 && !linked && (!orphan || relog) && newItems.length > 0;
 
   async function save() {
     if (!canSave || busy) return;
     setBusy(true);
     try {
       const next: Task = { ...eff, ID: t.ID || uid('t') };
-      if (willUpdate && linked) {
-        // すでに台帳に載っている → その行の明細を今の内容で上書き（合計と負担はサーバーが再計算）
-        await saveLedger({ ...linked, 明細JSON: newItems });
-      } else if (willLog && logIt) {
-        const items = newItems;
-        if (items.length) {
-          const l: Ledger = {
-            ID: uid('l'), 日付: today.value, 内容: `${contest?.コンテスト名 || ''} ${t.名前}`.trim(), 種別: 'fee', 合計: 0, 支払者: payer, 大会ID: contestId,
-            明細JSON: items, 負担JSON: {}, 車JSON: '', メモ: '', 作成日時: '',
-          };
-          rememberPayer(payer);
-          const saved = await saveLedger(l);
-          next.台帳ID = saved.ID;
-        }
+      if (willDelete && linked) {
+        // 全員が自分で払った・払わない → 台帳には載せない。載っていた行は消す
+        await deleteLedger(linked.ID);
+        next.台帳ID = '';
+      } else if (willUpdate && linked) {
+        // すでに台帳に載っている → 同じ行を今の内容で上書き（ID と作成日時はそのまま＝精算の区切りが動かない。合計と負担はサーバーが再計算）
+        rememberPayer(payer);
+        await saveLedger({ ...linked, 明細JSON: newItems, 支払者: payer, 日付: payDate });
+      } else if (willLog) {
+        const l: Ledger = {
+          ID: uid('l'), 日付: payDate, 内容: `${contest?.コンテスト名 || ''} ${t.名前}`.trim(), 種別: 'fee', 合計: 0, 支払者: payer, 大会ID: contestId,
+          明細JSON: newItems, 負担JSON: {}, 車JSON: '', メモ: '', 作成日時: '',
+        };
+        rememberPayer(payer);
+        const saved = await saveLedger(l);
+        next.台帳ID = saved.ID;
       }
-      await saveTasks([next], willUpdate ? '保存しました（台帳も書き直しました）' : willLog && logIt && next.台帳ID ? '保存しました（台帳に1行）' : '保存しました');
+      await saveTasks([next], willDelete ? '保存しました（支払いの記録を消しました）' : willUpdate ? '保存しました（支払いの記録も直しました）' : willLog ? '保存しました（支払いを記録しました）' : '保存しました');
       closeModal();
     } catch { /* トースト済み */ } finally { setBusy(false); }
   }
@@ -117,7 +142,7 @@ export function TaskSheet({ contestId, task, markDone, preset }: { contestId: st
   return (
     <Sheet title={isNew ? 'やることを追加' : 'やることを編集'} onClose={closeModal}
       right={!isNew ? <button class="cancel right danger" aria-busy={busy} disabled={busy} onClick={remove}>{busy ? '削除中…' : '削除'}</button> : undefined}
-      footer={<button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />{willUpdate ? '保存して台帳を書き直す' : willLog && logIt ? '保存して台帳に1行' : '保存する'}</BusyLabel></button>}>
+      footer={<button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />{willDelete ? '保存して支払いの記録を消す' : willUpdate ? '保存して支払いの記録も直す' : willLog ? '保存して支払いを記録' : '保存する'}</BusyLabel></button>}>
       <Glass className="fgrp">
         {isNew && (
           <div class="fld"><span class="lb">種類</span><div class="chips">
@@ -201,37 +226,40 @@ export function TaskSheet({ contestId, task, markDone, preset }: { contestId: st
       <Glass className="fgrp" style="margin-top:10px">
         <div class="fld"><span class="lb" style="width:auto;flex:1;color:var(--ink);font-weight:600">済にする</span><Toggle on={t.済} onChange={(v) => set('済', v)} /></div>
       </Glass>
-      {linked && isMoney && (
-        <Glass style="margin-top:10px;padding:12px 16px;background:radial-gradient(120% 120% at 0% 0%,rgba(40,167,69,.18),transparent 60%),var(--sfc)">
-          <div class="kicker" style="margin-bottom:6px">台帳に載っている行</div>
-          <div style="font-size:12.5px;line-height:1.6">
-            {linked.内容}<br />
-            <span style="color:var(--mu)">いま {yen(num(linked.合計))}</span>
-            {willUpdate && <> → <b class="n">{yen(newItems.reduce((s, i) => s + i.amount, 0))}</b> に書き直します</>}
-            {!willUpdate && <span style="color:var(--mu)">（変更なし）</span>}
-          </div>
-          {willUpdate && mode === 'each' && (
-            <div class="bkshare" style="margin-top:8px">
-              {fams.filter((f) => familyAmount(eff, f) > 0).map((f) => <span>{famJa(f)} <b class="n">{yen(familyAmount(eff, f))}</b></span>)}
-            </div>
-          )}
+      {orphan && isMoney && !relog && (
+        <Glass style="margin-top:10px;padding:12px 16px">
+          <div style="font-size:12.5px;line-height:1.6">支払いの記録が消えています。このやることのお金は、いま残高に入っていません。</div>
+          <button type="button" class="btn" style="margin-top:8px" onClick={() => { setRelog(true); setT({ ...t, 済: true }); }}><Icon name="replay" />もう一度載せる</button>
         </Glass>
       )}
-      {willLog && (
-        <Glass style="margin-top:10px;padding:12px 16px;background:radial-gradient(120% 120% at 0% 0%,rgba(40,167,69,.18),transparent 60%),var(--sfc)">
-          <div class="kicker" style="margin-bottom:8px">台帳に載せる</div>
-          <div class="fld" style="border-top:0;padding-top:4px"><span class="lb">誰が払った</span><OnePicker fams={fams} value={payer} onChange={setPayer} /></div>
-          {mode === 'same' ? (
-            <div class="fld"><span class="lb">誰の分</span><WhoPicker fams={fams} value={targets} onChange={setTargets} /><span class="unit" style="margin-left:auto">{yen(t.単価)} ずつ</span></div>
-          ) : (
-            <div class="fld bkf"><span class="lb">誰の分</span>
-              <div class="bkshare">
-                {fams.filter((f) => familyAmount(eff, f) > 0).map((f) => <span>{famJa(f)} <b class="n">{yen(familyAmount(eff, f))}</b></span>)}
-                {fams.every((f) => familyAmount(eff, f) <= 0) && <span class="unit">枚数を入れると出ます</span>}
-              </div>
+      {showPay && (!orphan || relog) && (
+        <Glass className="paybox" style="margin-top:10px;padding:12px 16px">
+          <div class="kicker" style="margin-bottom:6px">{linked ? 'いまの支払いの記録' : '支払いの記録に入れる'}</div>
+          {linked && (
+            <div style="font-size:12.5px;line-height:1.6;margin-bottom:6px;overflow-wrap:anywhere">
+              {linked.内容}<br />
+              <span style="color:var(--mu)">いま {yen(num(linked.合計))}（{famJa(linked.支払者)}が立て替え・{fmtMD(linked.日付)}）</span>
+              {willUpdate && <> → <b class="n">{yen(newTotal)}</b> に書き直します</>}
+              {willDelete && <> → <b>支払いの記録から消します</b>（全員が自分で払った・払わない）</>}
+              {!willUpdate && !willDelete && <span style="color:var(--mu)">（変更なし）</span>}
             </div>
           )}
-          <div class="fld"><span class="lb" style="width:auto;flex:1">載せない（各自で払った）</span><Toggle on={!logIt} onChange={(v) => setLogIt(!v)} /></div>
+          <div class="fld" style="border-top:0;padding-top:4px"><span class="lb wide">立て替えた人</span><OnePicker fams={fams} value={payer} onChange={setPayer} /></div>
+          <div class="fld"><span class="lb">払った日</span><div class="in"><input type="date" value={payDate} onInput={(e) => setPayDate((e.target as HTMLInputElement).value)} /></div></div>
+          <div class="fld bkf"><span class="lb">家庭ごと</span>
+            {fams.map((f) => (
+              <div class="payrow">
+                <div class="payhd"><b>{famJa(f)}</b><span class="n">{famAmt(f) > 0 ? yen(famAmt(f)) : mode === 'each' ? '0枚' : ''}</span></div>
+                <Seg small options={[{ v: 'tate', label: `${famJa(payer)}が立て替え` }, { v: 'self', label: '自分で払った' }, { v: 'none', label: '払わない' }]}
+                  value={pay[f]} onChange={(v) => setPay({ ...pay, [f]: v })} />
+              </div>
+            ))}
+          </div>
+          <div class="hint" style="margin:6px 0 0"><Icon name="info" /><span>
+            {newItems.length
+              ? `記録に入るのは ${newItems.map((i) => `${famJa(i.targets[0])} ${yen(i.amount)}`).join('・')}（合計 ${yen(newTotal)}）。「自分で払った」「払わない」の家庭は入りません`
+              : '全員が「自分で払った」か「払わない」なので、支払いの記録には入れません'}
+          </span></div>
         </Glass>
       )}
     </Sheet>

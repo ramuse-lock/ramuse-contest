@@ -17,7 +17,7 @@ import { Settings } from './views/Settings';
 import { ContestForm } from './views/ContestForm';
 import { TaskSheet } from './views/TaskSheet';
 import { LedgerChooser, ReceiptForm, CarForm, SettleForm, LedgerDetail } from './views/LedgerForms';
-import { BalanceDetail } from './views/BalanceDetail';
+import { BalanceDetail, PairDetail, SettlePlan } from './views/BalanceDetail';
 
 const tab = computed(() => {
   const r = route.value;
@@ -100,11 +100,13 @@ function ModalView({ state: s, depth }: { state: ModalState; depth: number }) {
       case 'contest': return <ContestForm contest={s.contest} />;
       case 'task': return <TaskSheet contestId={s.contestId} task={s.task} markDone={s.markDone} preset={s.preset} />;
       case 'ledger-choose': return <LedgerChooser contestId={s.contestId} />;
-      case 'receipt': return <ReceiptForm contestId={s.contestId} kind={s.kind} />;
-      case 'car': return <CarForm contestId={s.contestId} />;
-      case 'settle': return <SettleForm from={s.from} to={s.to} amount={s.amount} />;
+      case 'receipt': return <ReceiptForm contestId={s.contestId} kind={s.kind} edit={s.edit} />;
+      case 'car': return <CarForm contestId={s.contestId} edit={s.edit} />;
+      case 'settle': return <SettleForm from={s.from} to={s.to} amount={s.amount} suggest={s.suggest} />;
       case 'ledger-detail': return <LedgerDetail ledger={s.ledger} />;
       case 'balance': return <BalanceDetail fam={s.fam} />;
+      case 'pair': return <PairDetail a={s.a} b={s.b} />;
+      case 'plan': return <SettlePlan from={s.from} to={s.to} />;
     }
   })();
   return <div class="modal-layer" style={style}>{body}</div>;

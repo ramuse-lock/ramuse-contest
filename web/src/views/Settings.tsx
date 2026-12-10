@@ -42,7 +42,7 @@ export function Settings() {
         <Glass className="list">
           {FUELS.map((f) => (
             <div class="row"><span class="tile t-orange"><Icon name="local_gas_station" /></span><div class="t">{f.label}<small>記録のときにも直せます</small></div>
-              <input class="amt-in" type="number" inputMode="numeric" placeholder="¥" value={price[f.key]} onInput={(e) => setPrice({ ...price, [f.key]: (e.target as HTMLInputElement).value })} onBlur={() => savePrice(f.key)} /></div>
+              <span class="yen">¥</span><input class="amt-in" type="number" inputMode="numeric" placeholder="0" value={price[f.key]} onInput={(e) => setPrice({ ...price, [f.key]: (e.target as HTMLInputElement).value })} onBlur={() => savePrice(f.key)} /></div>
           ))}
         </Glass>
         <div class="hint"><Icon name="info" /><span>車と行き先は登録しません。車代を記録するときに、距離・燃費・燃料をその場で入れます（燃費と燃料は前回の値が入ります）</span></div>

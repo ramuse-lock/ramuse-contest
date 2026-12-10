@@ -95,6 +95,13 @@ export function breakdownOf(t: Task): TaskBreakdown | null {
   const b = parseJson(t.内訳JSON, null as TaskBreakdown | null);
   return b && Array.isArray(b.types) && b.types.length ? b : null;
 }
+/** やることの家庭ごとの払い方。tate＝立て替え（台帳に載る）／self＝自分で払った（載せない）／none＝払わない（不参加） */
+export type PayStatus = 'tate' | 'self' | 'none';
+/** 内訳JSON に入れた払い方（無ければ null）。みんな同じ単価のときも types:[] で持つ */
+export function payMapOf(t: Task): Record<string, 'self' | 'none'> | null {
+  const b = parseJson(t.内訳JSON, null as TaskBreakdown | null);
+  return b && b.pay && typeof b.pay === 'object' ? b.pay : null;
+}
 /** その家族の負担額（内訳モードのみ意味を持つ） */
 export function familyAmount(t: Task, fam: string): number {
   const b = breakdownOf(t);
@@ -112,7 +119,9 @@ export function taskAmount(t: Task): number {
 export function taskPriceLabel(t: Task): string {
   const b = breakdownOf(t);
   const v = b ? taskAmount(t) : num(t.単価);
-  return v > 0 ? yen(v) : '';
+  if (v <= 0) return '';
+  // 1 人分か合計かが分かるように。みんな同じで 2 人以上なら「¥3,300×3」（見直し P2-9）
+  return !b && num(t.数量) > 1 ? `${yen(v)}×${num(t.数量)}` : yen(v);
 }
 /** 明細の説明。「¥3,000 × 3 = ¥9,000」か「家庭ごと 合計 ¥13,500」 */
 export function taskAmountText(t: Task): string {
@@ -254,4 +263,216 @@ export function placement(c: Contest): { rank: string; of: string } {
   const n = Number(c.総組数) || 0;
   const detail = String(c.結果詳細 || '').trim();
   return { rank: detail || '—', of: n ? `／${n}組` : '' };
+}
+
+// ---- 精算の区切り（2026-12-10 藤本さん「精算した時点で『ここまで済み』で線を引く」） ----
+// 線は日付ではなく「入力した順」（作成日時 → 同じならシートの並び）で引く。
+// あとから入った前の日付の行は、本当の日付のまま「精算のあとに入った分」として次の精算に回る。
+// 残高そのもの（computeBalance＝全部の行の合計）は変えない。区切りは見せ方だけ。
+function createdMs(l: Ledger): number {
+  const t = Date.parse(String(l.作成日時 || ''));
+  return isNaN(t) ? 0 : t;
+}
+/** 入力した順（作成日時の古い順。同じ作成日時＝移行分などはシートの並び＝配列の順） */
+export function inputOrder(ledger: Ledger[]): Ledger[] {
+  return ledger.map((l, i) => ({ l, i, t: createdMs(l) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.l);
+}
+/** その家庭の残高の動き。＋＝受け取る側へ、−＝払う側へ */
+export function deltaFor(l: Ledger, fam: string): number {
+  return (l.支払者 === fam ? num(l.合計) : 0) - num(owedOf(l)[fam]);
+}
+/** 精算の行で、その家庭が払った側か受け取った側か */
+export function settleTouches(l: Ledger, fam: string): boolean {
+  if (l.種別 !== 'settle') return false;
+  return l.支払者 === fam || num(owedOf(l)[fam]) > 0 || itemsOf(l).some((it) => (it.targets || []).includes(fam));
+}
+/** 精算の相手（受け取った家庭） */
+export function settleTo(l: Ledger): string {
+  const o = owedOf(l);
+  const k = Object.keys(o).find((f) => num(o[f]) > 0 && f !== l.支払者);
+  return k || (itemsOf(l)[0]?.targets || [])[0] || '';
+}
+export interface BalLine { l: Ledger; delta: number; after: number; late: boolean }
+export interface FamilySplit {
+  fam: string;
+  /** 前回の精算（その家庭が払った・受け取った精算のうち、入力がいちばん新しいもの）。無ければ null */
+  settle: Ledger | null;
+  /** 前回の精算の行までを入力順に足した残高（＝繰り越し） */
+  carry: number;
+  /** 済んだ分（前回の精算の行をふくむ、それより前に入力した行） */
+  done: BalLine[];
+  /** 今回の分（前回の精算のあとに入力した行）。late＝前回の精算の日付以前なのに、あとから入力した行 */
+  current: BalLine[];
+  /** 今の残高（carry ＋ 今回の分の合計。computeBalance の net と同じ） */
+  net: number;
+}
+export function splitAtSettle(ledger: Ledger[], fam: string): FamilySplit {
+  const seq = inputOrder(ledger);
+  let cut = -1;
+  seq.forEach((l, i) => { if (settleTouches(l, fam)) cut = i; });
+  const settle = cut >= 0 ? seq[cut] : null;
+  let run = 0, carry = 0;
+  const done: BalLine[] = [], current: BalLine[] = [];
+  seq.forEach((l, i) => {
+    const delta = deltaFor(l, fam);
+    if (Math.round(delta) !== 0 || l === settle) {
+      run += delta;
+      const late = i > cut && !!settle && l.種別 !== 'settle' && String(l.日付) <= String(settle.日付);
+      (i <= cut ? done : current).push({ l, delta, after: run, late });
+    }
+    if (i === cut) carry = run;
+  });
+  return { fam, settle, carry, done, current, net: run };
+}
+/** お金の画面の台帳用：家庭ごとの前回の精算（行ID → その精算で区切られる家庭）と、精算のあとに入った前の日付の行（行ID → どの精算のあとか） */
+export function settleMarks(ledger: Ledger[], fams: string[]) {
+  const cuts = new Map<string, string[]>();
+  const late = new Map<string, Ledger>();
+  fams.forEach((f) => {
+    const s = splitAtSettle(ledger, f);
+    if (!s.settle) return;
+    cuts.set(s.settle.ID, [...(cuts.get(s.settle.ID) || []), f]);
+    s.current.forEach((x) => {
+      if (!x.late) return;
+      const prev = late.get(x.l.ID);
+      if (!prev || String(prev.日付) < String(s.settle!.日付)) late.set(x.l.ID, s.settle!);
+    });
+  });
+  return { cuts, late };
+}
+
+// ---- 相手ごとの貸し借り（家庭の組ごとの差し引き） ----
+// a と b の組で：a が b に立て替えてもらった額 − b が a に立て替えてもらった額 − a が b に精算で払った額 ＋ b が a に精算で払った額
+// ＝ a が b に払う額（マイナスなら b が a に払う）。組の差し引きを家庭ごとに足すと computeBalance の net に一致する（負担がゼロサムのとき）
+export interface Pair {
+  a: string; b: string;
+  /** a の分を b が立て替えた合計 */ aByB: number;
+  /** b の分を a が立て替えた合計 */ bByA: number;
+  /** 精算で a が b に払った合計 */ aPaidB: number;
+  /** 精算で b が a に払った合計 */ bPaidA: number;
+  /** 3 家庭でぐるっと回る分を差し引いた額（a→b 向きで足した値。無ければ 0）。owe ＝ 上の 4 つの差し引き ＋ ring */ ring: number;
+  /** a が b に払う額（＞0）。＜0 なら b が a に払う。ぐるっと回る分は差し引き済み */ owe: number;
+}
+export function pairwise(ledger: Ledger[], fams: string[]): Pair[] {
+  const cover: Record<string, Record<string, number>> = {}, paid: Record<string, Record<string, number>> = {};
+  fams.forEach((x) => { cover[x] = {}; paid[x] = {}; fams.forEach((y) => { cover[x][y] = 0; paid[x][y] = 0; }); });
+  ledger.forEach((l) => {
+    const p = l.支払者;
+    if (!fams.includes(p)) return;
+    const o = owedOf(l);
+    fams.forEach((f) => {
+      if (f === p) return;
+      const v = num(o[f]);
+      if (!v) return;
+      if (l.種別 === 'settle') paid[p][f] += v; else cover[f][p] += v;
+    });
+  });
+  const out: Pair[] = [];
+  fams.forEach((a, i) => fams.slice(i + 1).forEach((b) => {
+    const aByB = cover[a][b], bByA = cover[b][a], aPaidB = paid[a][b], bPaidA = paid[b][a];
+    out.push({ a, b, aByB, bByA, aPaidB, bPaidA, ring: 0, owe: aByB - bByA - aPaidB + bPaidA });
+  }));
+  cancelRings(out, fams);
+  return out;
+}
+/** 向きのそろった 3 本の輪（A→B→C→A）を、いちばん小さい額だけ差し引いて消す。
+ *  各家庭の残高（net）は変わらない。全員の残高が 0 なら組も全部 0 になる（「まとめる」のとおり精算したあとに ¥39 が 3 本残らない。2026-12-10 見直し P1-1） */
+function cancelRings(pairs: Pair[], fams: string[]) {
+  const get = (x: string, y: string) => { const p = pairs.find((q) => (q.a === x && q.b === y) || (q.a === y && q.b === x))!; return { p, sign: p.a === x ? 1 : -1 }; };
+  const owe = (x: string, y: string) => { const { p, sign } = get(x, y); return p.owe * sign; }; // x が y に払う額
+  const sub = (x: string, y: string, m: number) => { const { p, sign } = get(x, y); p.owe -= m * sign; p.ring -= m * sign; };
+  for (let guard = 0; guard < 20; guard++) {
+    let done = false;
+    for (const a of fams) for (const b of fams) for (const c of fams) {
+      if (done || a === b || b === c || a === c) continue;
+      const m = Math.min(owe(a, b), owe(b, c), owe(c, a));
+      if (m > 0.5) { sub(a, b, m); sub(b, c, m); sub(c, a, m); done = true; }
+    }
+    if (!done) break;
+  }
+}
+/** 消した輪の額（3 本とも同じ額）。PairCalc の 1 行に使う */
+export function ringAmount(pairs: Pair[]): number {
+  return pairs.reduce((m, p) => Math.max(m, Math.round(Math.abs(p.ring))), 0);
+}
+export type Transfer = { from: string; to: string; amount: number };
+/** 相手ごと（そのまま）の送金：組ごとの差し引きをそのまま 1 本ずつ（最大 3 本） */
+export function pairTransfers(pairs: Pair[]): Transfer[] {
+  return pairs
+    .map((p) => (p.owe >= 0 ? { from: p.a, to: p.b, amount: Math.round(p.owe) } : { from: p.b, to: p.a, amount: Math.round(-p.owe) }))
+    .filter((t) => t.amount > 0)
+    .sort((x, y) => y.amount - x.amount);
+}
+/** まとめるときの付け替え：X→M と M→Y があれば、少ない方の額を X→Y に回す。どう付け替えたかも返す */
+export type Reroute = { from: string; via: string; to: string; amount: number };
+export function consolidate(pt: Transfer[]): { transfers: Transfer[]; reroutes: Reroute[] } {
+  let ts = pt.map((t) => ({ ...t }));
+  const reroutes: Reroute[] = [];
+  for (let guard = 0; guard < 20; guard++) {
+    let hit: [Transfer, Transfer] | null = null;
+    for (const a of ts) { for (const b of ts) { if (a !== b && a.to === b.from && a.from !== b.to) { hit = [a, b]; break; } } if (hit) break; }
+    if (!hit) break;
+    const [a, b] = hit;
+    const m = Math.min(a.amount, b.amount);
+    reroutes.push({ from: a.from, via: a.to, to: b.to, amount: m });
+    a.amount -= m; b.amount -= m;
+    const same = ts.find((t) => t.from === a.from && t.to === b.to);
+    const back = ts.find((t) => t.from === b.to && t.to === a.from);
+    if (same) same.amount += m;
+    else if (back) { back.amount -= m; if (back.amount < 0) { ts.push({ from: a.from, to: b.to, amount: -back.amount }); back.amount = 0; } }
+    else ts.push({ from: a.from, to: b.to, amount: m });
+    ts = ts.filter((t) => t.amount > 0);
+  }
+  return { transfers: ts.sort((x, y) => y.amount - x.amount), reroutes };
+}
+/** 送金の並びに沿った家庭ごとの残高（試し用・確かめ用） */
+export function netOfTransfers(ts: Transfer[], fams: string[]): Record<string, number> {
+  const n: Record<string, number> = {};
+  fams.forEach((f) => { n[f] = 0; });
+  ts.forEach((t) => { n[t.from] -= t.amount; n[t.to] += t.amount; });
+  return n;
+}
+/** 残高の動きの書き方：＋¥1,200／−¥3,400（マイナスは U+2212。符号の後ろで折り返さない） */
+export function signedYen(n: number): string {
+  const v = Math.round(n);
+  if (v === 0) return '±¥0';
+  return (v > 0 ? '+' : '−') + '¥' + Math.abs(v).toLocaleString('ja-JP');
+}
+/** 残高を言葉で：受け取る ¥1,200／払う ¥3,400／精算済み */
+export function netText(n: number): string {
+  const v = Math.round(n);
+  if (v === 0) return '精算済み';
+  return v > 0 ? `受け取る ${yen(v)}` : `払う ${yen(-v)}`;
+}
+
+// ---- まとめ方の式（お金の画面の詳細。2026-12-10 社長「詳細でまとめての精算方法が可視化されてればOK」） ----
+// 相手ごとの額（pt）から、付け替え（consolidate の reroutes）を足し引きして、まとめた送金になるまでを組ごとに式で出す
+export type PlanStep = { amount: number; sign: 1 | -1; why: Reroute };
+export type PlanLine = { from: string; to: string; base: number; steps: PlanStep[]; result: number };
+export function mergePlan(pt: Transfer[]): { lines: PlanLine[]; reroutes: Reroute[]; transfers: Transfer[] } {
+  const { transfers, reroutes } = consolidate(pt);
+  const key = (x: string, y: string) => [x, y].sort().join('|');
+  const keys: string[] = [];
+  const add = (x: string, y: string) => { const k = key(x, y); if (!keys.includes(k)) keys.push(k); };
+  pt.forEach((t) => add(t.from, t.to));
+  reroutes.forEach((r) => { add(r.from, r.via); add(r.via, r.to); add(r.from, r.to); });
+  const signed = (list: Transfer[], from: string, to: string) =>
+    list.reduce((s, t) => s + (t.from === from && t.to === to ? t.amount : t.from === to && t.to === from ? -t.amount : 0), 0);
+  const lines = keys.map((k) => {
+    const [x, y] = k.split('|');
+    // 向き：まとめた送金があればその向き、無ければ相手ごとの向き
+    const m = transfers.find((t) => key(t.from, t.to) === k) || pt.find((t) => key(t.from, t.to) === k);
+    const from = m ? m.from : x, to = m ? m.to : y;
+    const steps: PlanStep[] = [];
+    reroutes.forEach((r) => {
+      const eff: [string, string, number][] = [[r.from, r.via, -r.amount], [r.via, r.to, -r.amount], [r.from, r.to, r.amount]];
+      eff.forEach(([a, b, v]) => {
+        if (key(a, b) !== k) return;
+        const s = (a === from ? 1 : -1) * Math.sign(v);
+        steps.push({ amount: Math.abs(v), sign: s as 1 | -1, why: r });
+      });
+    });
+    return { from, to, base: signed(pt, from, to), steps, result: signed(transfers, from, to) };
+  });
+  return { lines, reroutes, transfers };
 }

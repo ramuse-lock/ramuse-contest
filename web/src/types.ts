@@ -57,6 +57,9 @@ export interface Task {
 export interface TaskBreakdown {
   types: { label: string; price: number }[];
   qty: Record<string, Record<string, number>>;
+  /** 家庭ごとの払い方（台帳に載せない家庭だけ持つ）。self＝自分で払った／none＝払わない（不参加）。無い家庭＝立て替え（台帳に載る）。
+   *  みんな同じ単価のときも、ここだけ持つために types:[]・qty:{} で入れる（types が空なら「家庭ごと」の内訳としては扱わない） */
+  pay?: Record<string, 'self' | 'none'>;
 }
 
 export interface LedgerItem { label: string; amount: number; targets: string[] }
