@@ -18,14 +18,17 @@ function doGet(e) {
   if (e && e.parameter && e.parameter.action) {
     return serveApi(e);
   }
-  // GAS の HtmlService 自体がサンドボックス iframe 内で実行されるため、
-  // shell からさらに相対 URL の iframe を作ると doGet に戻らず空画面になる。
-  // 通常アクセス・ホーム画面起動とも、実アプリ本体を直接返す。
-  return HtmlService.createHtmlOutputFromFile('gas-app')
-    .setTitle('RAMUSE')
-    .addMetaTag('viewport', 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no')
-    .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
+  // 旧アプリ（gas-app.html）の配信は 2026-12-10 にやめた。
+  // HtmlService のページを 1 枚でも返すと、そのページから google.script.run で
+  // 名前が _ で終わらない関数（migrateV2Run・restoreMissingContestsApply など）を誰でも呼べてしまう。
+  // そのため案内は HtmlService ではなく ContentService の文字だけで返す（google.script.run が載らない）。
+  // 戻し方：この関数を git の前の版に戻す（gas-app.html は消していない）。
+  return ContentService.createTextOutput(LEGACY_CLOSED_TEXT)
+    .setMimeType(ContentService.MimeType.TEXT);
 }
+
+var NEW_APP_URL = 'https://ramuse-lock.github.io/ramuse-contest/';
+var LEGACY_CLOSED_TEXT = 'RAMUSE：旧版は終了しました。\n新しいアプリはこちら → ' + NEW_APP_URL + '\n';
 
 function serveApi(e) {
   var action = e.parameter.action;
@@ -103,12 +106,25 @@ function serveRpc(e) {
   if (!methods[method]) {
     return { ok: false, error: 'Unknown RPC method: ' + method };
   }
+  // 旧版の口は読むだけ（2026-12-10）。PIN が無いので、書き込み・カレンダーの作成削除・シートの複製はすべて断る
+  if (!LEGACY_RPC_READ_ONLY[method]) {
+    return { ok: false, error: '旧版では変更できません。新しいアプリ（' + NEW_APP_URL + '）を使ってください' };
+  }
   try {
     return { ok: true, value: methods[method].apply(null, args) };
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
 }
+
+// serveRpc で通してよい「読むだけ」の関数（2026-12-10）。ここに無いものは「旧版では変更できません」
+var LEGACY_RPC_READ_ONLY = {
+  getFamilyNames: true,
+  getContests: true,
+  getThisWeekEvents: true,
+  getCalendarEvents: true
+  // getAllTripData は外した：中で ensureTripSheets が旧シートの見出しを書き直すことがあるため
+};
 
 function getFamilyNames() {
   return FAMILY_NAMES;

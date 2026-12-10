@@ -483,7 +483,7 @@ function migrateV2Run() {
     cars: v2WriteSheet_(ss, V2_SHEETS.CARS, V2_HEADERS.CARS, res.data.cars, '#30B0C7'),
     settings: v2WriteSheet_(ss, V2_SHEETS.SETTINGS, V2_HEADERS.SETTINGS, res.data.settings, '#6E6E73')
   };
-  var summary = { dryRun: false, backup: backup, written: written, balance: res.report.balance, warnings: res.report.warnings, pin: res.report.pin };
+  var summary = { dryRun: false, backup: backup, written: written, balance: res.report.balance, warnings: res.report.warnings, pin: res.report.pin ? '（設定シートに書いた。ログには出さない）' : '' };
   Logger.log(JSON.stringify(summary, null, 2));
   return summary;
 }
@@ -516,11 +516,124 @@ function getV2Settings_() {
   return o;
 }
 
+// ---------- PIN（2026-12-10：家庭ごとに 3 つ） ----------
+//   設定シートのキー PIN_Airi / PIN_Miha / PIN_Rinka（値はその家の子の誕生日 4 桁）。
+//   3 つが 1 つも入っていない間だけ、今までの「大人用PIN」を受ける（家庭名は「共通PIN」）。
+//   3 つのどれかが入ったら「大人用PIN」は受けない。どれも入っていなければ書き込み不可（fail-closed）。
+//   PIN の値はログ・変更記録・エラー文言に出さない。
+var V2_PIN_KEYS = { Airi: 'PIN_Airi', Miha: 'PIN_Miha', Rinka: 'PIN_Rinka' };
+var V2_LEGACY_PIN_KEY = '大人用PIN';
+var V2_LEGACY_PIN_WHO = '共通PIN';
+
+// シートに数値で入って先頭の 0 が落ちた値（509 や "509.0"）を 4 桁（"0509"）に戻す。数字以外はそのまま
+function v2PinNorm_(v) {
+  var s = (v === null || v === undefined) ? '' : String(v).trim();
+  var m = /^(\d+)(?:\.0+)?$/.exec(s);
+  if (!m) return s;
+  s = m[1];
+  while (s.length < 4) s = '0' + s;
+  return s;
+}
+
+// PIN → 家庭名（'Airi'|'Miha'|'Rinka'|'共通PIN'）。合わなければ ''
 function v2CheckPin_(pin) {
+  var p = v2PinNorm_(pin);
+  if (!p) return '';
   var s = getV2Settings_();
-  var want = String(s['大人用PIN'] || '').trim();
-  if (!want) return false; // 未設定なら書き込み不可（fail-closed）
-  return String(pin || '').trim() === want;
+  var any = false;
+  var fams = getFamilyNames();
+  for (var i = 0; i < fams.length; i++) {
+    var key = V2_PIN_KEYS[fams[i]];
+    if (!key) continue;
+    var want = v2PinNorm_(s[key]);
+    if (!want) continue;
+    any = true;
+    if (p === want) return fams[i];
+  }
+  if (any) return '';
+  var legacy = v2PinNorm_(s[V2_LEGACY_PIN_KEY]);
+  if (legacy && p === legacy) return V2_LEGACY_PIN_WHO;
+  return '';
+}
+
+// 総当たりの歯止め：間違いが 10 分に 10 回たまったら、残りの時間は PIN を確かめずに断る。
+// 端末を見分けられない（匿名の口）ので数は全体で 1 つ。キャッシュが使えないときは止めない（歯止めは補助）
+var V2_PIN_FAIL_KEY = 'v2.pinfail';
+var V2_PIN_FAIL_MAX = 10;
+var V2_PIN_FAIL_WINDOW_SEC = 600;
+var V2_PIN_LOCKED_MSG = '間違いが続いたため、しばらく書き込みを止めています。10 分ほどあとにもう一度試してください';
+function v2PinFailState_() {
+  try {
+    var raw = CacheService.getScriptCache().get(V2_PIN_FAIL_KEY);
+    var st = raw ? JSON.parse(raw) : null;
+    return st && typeof st.n === 'number' && typeof st.t0 === 'number' ? st : null;
+  } catch (e) { return null; }
+}
+function v2PinFailAdd_() {
+  try {
+    var now = Date.now();
+    var st = v2PinFailState_();
+    if (!st || now - st.t0 >= V2_PIN_FAIL_WINDOW_SEC * 1000) st = { n: 0, t0: now };
+    st.n++;
+    var left = Math.max(1, Math.ceil(V2_PIN_FAIL_WINDOW_SEC - (now - st.t0) / 1000));
+    CacheService.getScriptCache().put(V2_PIN_FAIL_KEY, JSON.stringify(st), left);
+  } catch (e) { Logger.log('pin fail counter: ' + e); }
+}
+// PIN を確かめて家庭名を返す（合わなければ ''）。止めている間は「PIN」を含まないエラーを投げる
+var v2Who_ = '';      // この実行で書き込んでいる家庭（変更記録に入れる）
+var v2Method_ = '';   // この実行で呼ばれたメソッド（変更記録に入れる）
+function v2Auth_(pin) {
+  var st = v2PinFailState_();
+  if (st && st.n >= V2_PIN_FAIL_MAX && Date.now() - st.t0 < V2_PIN_FAIL_WINDOW_SEC * 1000) throw new Error(V2_PIN_LOCKED_MSG);
+  var who = v2CheckPin_(pin);
+  if (!who && v2PinNorm_(pin)) v2PinFailAdd_(); // 空の PIN は数えない（入れる前の呼び出し）
+  if (who) v2Who_ = who;
+  return who;
+}
+
+// ---------- 変更記録（2026-12-10） ----------
+//   書き込み（保存・削除）のたびに「変更記録」シートへ 1 行。PIN 系のキーの値は伏せる。
+//   記録に失敗しても本体の保存は止めない。
+var V2_AUDIT_SHEET = '変更記録';
+var V2_AUDIT_HEADERS = ['日時','家庭','メソッド','操作','シート','ID','前JSON','後JSON'];
+var V2_AUDIT_MAX_CHARS = 45000; // セル 1 つの上限（50,000 字）より手前で切る
+function v2IsPinKey_(k) { return /PIN/i.test(String(k || '')); }
+function v2AuditMask_(o) {
+  if (o === null || o === undefined) return o;
+  if (Array.isArray(o)) return o.map(v2AuditMask_);
+  if (Object.prototype.toString.call(o) === '[object Date]') return o;
+  if (typeof o !== 'object') return o;
+  var out = {};
+  var pinRow = v2IsPinKey_(o['キー']); // 設定シートの行（キー・値）
+  Object.keys(o).forEach(function(k) {
+    if (v2IsPinKey_(k) || (pinRow && k === '値')) out[k] = '***';
+    else out[k] = v2AuditMask_(o[k]);
+  });
+  return out;
+}
+function v2AuditJson_(o) {
+  if (o === null || o === undefined) return '';
+  var s = JSON.stringify(v2AuditMask_(o));
+  if (s && s.length > V2_AUDIT_MAX_CHARS) s = s.slice(0, V2_AUDIT_MAX_CHARS) + '…（切り詰め）';
+  return s || '';
+}
+function v2Audit_(op, sheetName, id, before, after) {
+  try {
+    var s = v2Sheet_(V2_AUDIT_SHEET, V2_AUDIT_HEADERS);
+    var sh = s.sh;
+    var row = [new Date().toISOString(), v2Who_ || '', v2Method_ || 'エディタ', op, sheetName, String(id || ''), v2AuditJson_(before), v2AuditJson_(after)];
+    var r = sh.getLastRow() + 1;
+    // 全部テキスト書式で書く（= で始まる値を数式にしない）
+    sh.getRange(r, 1, 1, row.length).setNumberFormat('@').setValues([row]);
+  } catch (e) {
+    Logger.log('audit failed: ' + (e && e.message ? e.message : e));
+  }
+}
+// シートの 1 行を見出し → 値 のオブジェクトに
+function v2RowObj_(headers, values) {
+  var o = {};
+  headers.forEach(function(h, i) { if (h) o[h] = values[i]; });
+  return o;
 }
 
 // mode: 'adult' | 'kid'
@@ -556,8 +669,10 @@ function getV2Bundle(mode) {
 // 書き込みAPI（PIN必須）。serveApi の action=v2rpc から呼ぶ。
 //   引数の先頭は常に pin。子供用ビルドはPINを持たないので書けない。
 // ============================================================
+// 画面との約束：PIN が通らないときのエラー文言には必ず「PIN」を入れる（画面は /PIN/ で聞き直し、覚えた PIN を消す）。
+// それ以外のエラー（止めている間など）には「PIN」を入れない
 function v2RequirePin_(pin) {
-  if (!v2CheckPin_(pin)) throw new Error('PINが違います');
+  if (!v2Auth_(pin)) throw new Error('PINが違います');
 }
 function v2Sheet_(name, headers) {
   var ss = getSpreadsheet();
@@ -587,8 +702,11 @@ function v2UpsertRow_(name, headers, obj) {
   var idx = ids.indexOf(id);
   var textCols = ['ID','大会ID','台帳ID','開催日','期限日','開始日','済日','日付','更新日時','作成日時','集合時間','開始時間','終了時間','資料JSON','明細JSON','負担JSON','車JSON','値','キー','カレンダーID'];
   var r = idx >= 0 ? idx + 2 : lastRow + 1;
+  var before = null;
+  if (idx >= 0) { try { before = v2RowObj_(hs, sh.getRange(r, 1, 1, hs.length).getValues()[0]); } catch (e) { before = null; } }
   hs.forEach(function(h, i) { if (textCols.indexOf(h) >= 0) sh.getRange(r, i + 1).setNumberFormat('@'); });
   sh.getRange(r, 1, 1, hs.length).setValues([row]);
+  v2Audit_(idx >= 0 ? '更新' : '追加', name, id, before, v2RowObj_(hs, row));
   return obj;
 }
 function v2DeleteRow_(name, id) {
@@ -599,7 +717,14 @@ function v2DeleteRow_(name, id) {
   var ids = sh.getRange(2, 1, lastRow - 1, 1).getValues().map(function(r) { return String(r[0]).trim(); });
   var idx = ids.indexOf(String(id).trim());
   if (idx < 0) return false;
+  var before = null;
+  try {
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var hs = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) { return String(h).trim(); });
+    before = v2RowObj_(hs, sh.getRange(idx + 2, 1, 1, lastCol).getValues()[0]);
+  } catch (e) { before = null; }
   sh.deleteRow(idx + 2);
+  v2Audit_('削除', name, id, before, null);
   return true;
 }
 function v2FindRow_(name, id) {
@@ -886,7 +1011,40 @@ function saveLedgerV2(pin, l) {
   if (!l['作成日時']) l['作成日時'] = new Date().toISOString();
   return v2UpsertRow_(V2_SHEETS.LEDGER, V2_HEADERS.LEDGER, l);
 }
-function deleteLedgerV2(pin, id) { v2RequirePin_(pin); return v2DeleteRow_(V2_SHEETS.LEDGER, id); }
+// 行が本当に消えたときだけ、その行を指す「やること」の 台帳ID を空にする（2026-12-10）。
+// 残すと、そのやることは画面で二度と台帳に載せられなくなる（TaskSheet の willLog が !台帳ID を見るため）
+function deleteLedgerV2(pin, id) {
+  v2RequirePin_(pin);
+  var removed = v2DeleteRow_(V2_SHEETS.LEDGER, id);
+  if (removed) {
+    try { v2UnlinkTasksFromLedger_(id); } catch (e) { Logger.log('unlink tasks failed: ' + (e && e.message ? e.message : e)); }
+  }
+  return removed;
+}
+// やることシートの 台帳ID 列だけを空にする（ほかの列は触らない）。直した行は変更記録に残す
+function v2UnlinkTasksFromLedger_(ledgerId) {
+  var key = String(ledgerId || '').trim();
+  if (!key) return 0;
+  var sh = getSpreadsheet().getSheetByName(V2_SHEETS.TASKS);
+  if (!sh) return 0;
+  var lastRow = sh.getLastRow();
+  if (lastRow < 2) return 0;
+  var lastCol = Math.max(sh.getLastColumn(), 1);
+  var hs = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(function(h) { return String(h).trim(); });
+  var col = hs.indexOf('台帳ID');
+  if (col < 0) return 0;
+  var values = sh.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  var n = 0;
+  values.forEach(function(row, i) {
+    if (String(row[col]).trim() !== key) return;
+    var before = v2RowObj_(hs, row);
+    sh.getRange(i + 2, col + 1).setValue('');
+    var after = v2RowObj_(hs, row); after['台帳ID'] = '';
+    v2Audit_('台帳の行を消したので台帳IDを空に', V2_SHEETS.TASKS, row[0], before, after);
+    n++;
+  });
+  return n;
+}
 
 // ---- マスタ ----
 function saveDestinationV2(pin, d) {
@@ -899,18 +1057,28 @@ function deleteDestinationV2(pin, id) { v2RequirePin_(pin); return v2DeleteRow_(
 function saveCarsV2(pin, cars) {
   v2RequirePin_(pin);
   var ss = getSpreadsheet();
+  var before = null;
+  try { before = v2ReadSheet_(V2_SHEETS.CARS); } catch (e) { before = null; }
   v2WriteSheet_(ss, V2_SHEETS.CARS, V2_HEADERS.CARS, cars, '#30B0C7');
+  v2Audit_('丸ごと書き直し', V2_SHEETS.CARS, '', before, cars);
   return cars;
 }
 function saveSettingV2(pin, key, value) {
   v2RequirePin_(pin);
+  key = String(key || '');
+  // PIN 系のキー（大人用PIN・PIN_Airi など）はアプリから書かせない。社長がシートで直接入れる（2026-12-10）
+  // 文言に「PIN」を入れない（画面が PIN 違いと取り違えて、覚えた PIN を消すため）
+  if (!key || v2IsPinKey_(key)) throw new Error('この設定はアプリから変えられません');
   var s = v2Sheet_(V2_SHEETS.SETTINGS, V2_HEADERS.SETTINGS);
   var sh = s.sh;
   var last = sh.getLastRow();
   var keys = last >= 2 ? sh.getRange(2, 1, last - 1, 1).getValues().map(function(r) { return String(r[0]); }) : [];
   var idx = keys.indexOf(key);
   var r = idx >= 0 ? idx + 2 : last + 1;
+  var before = null;
+  if (idx >= 0) { try { var bv = sh.getRange(r, 1, 1, 2).getValues()[0]; before = { 'キー': bv[0], '値': bv[1] }; } catch (e) { before = null; } }
   sh.getRange(r, 1, 1, 2).setNumberFormat('@').setValues([[key, String(value)]]);
+  v2Audit_(idx >= 0 ? '更新' : '追加', V2_SHEETS.SETTINGS, key, before, { 'キー': key, '値': String(value) });
   return { key: key, value: String(value) };
 }
 
@@ -934,9 +1102,14 @@ function serveV2Rpc(e) {
     saveLedgerV2: saveLedgerV2, deleteLedgerV2: deleteLedgerV2,
     saveDestinationV2: saveDestinationV2, deleteDestinationV2: deleteDestinationV2,
     saveCarsV2: saveCarsV2, saveSettingV2: saveSettingV2,
-    checkPinV2: function(p) { return v2CheckPin_(p); }
+    // 当たり外れだけ返す（真偽）。間違いは総当たりの歯止めに数える
+    checkPinV2: function(p) { return !!v2Auth_(p); },
+    // どの家庭の PIN か（'Airi'|'Miha'|'Rinka'|'共通PIN'）。合わなければ ''
+    whoAmIV2: function(p) { return v2Auth_(p); }
   };
-  if (!methods[method]) return { ok: false, error: 'Unknown method: ' + method };
+  if (!Object.prototype.hasOwnProperty.call(methods, method)) return { ok: false, error: 'Unknown method: ' + method };
+  v2Method_ = method;
+  v2Who_ = '';
   try {
     var lock = LockService.getScriptLock();
     lock.waitLock(20000);
