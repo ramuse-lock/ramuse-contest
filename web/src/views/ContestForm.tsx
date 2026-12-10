@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { families, today, tasks, saveContest, saveTasks, deleteContest } from '../store';
 import { docsOf, uid, yen, tasksOf, taskIcon, taskAmount, fmtMD, taskAmountText, taskDateShort } from '../model';
 import type { Contest, Task, TaskKind } from '../types';
-import { Sheet, Field, Seg, Toggle, Icon, Glass, Pill, SectionHead } from '../ui';
+import { Sheet, Field, Seg, Toggle, Icon, Glass, Pill, SectionHead, BusyLabel } from '../ui';
 import { closeModal, openModal } from '../modal';
 import { go } from '../router';
 
@@ -66,12 +66,12 @@ export function ContestForm({ contest }: { contest?: Contest }) {
   const footer = step === 1
     ? (isNew
       ? <button class="save" disabled={!canSave} onClick={() => setStep(2)}>次へ：やること<Icon name="arrow_forward" /></button>
-      : <button class="save" disabled={!canSave || busy} onClick={save}><Icon name="check" />保存する</button>)
-    : <><button class="save sub" onClick={() => setStep(1)}><Icon name="arrow_back_ios_new" /></button><button class="save" disabled={busy} onClick={save}><Icon name="check" />保存する</button></>;
+      : <button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />保存する</BusyLabel></button>)
+    : <><button class="save sub" disabled={busy} onClick={() => setStep(1)}><Icon name="arrow_back_ios_new" /></button><button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />保存する</BusyLabel></button></>;
 
   return (
     <Sheet title={isNew ? '大会を追加' : '大会を編集'} onClose={closeModal} footer={footer}
-      right={!isNew ? <button class="cancel right danger" onClick={remove}>削除</button> : undefined}>
+      right={!isNew ? <button class="cancel right danger" aria-busy={busy} disabled={busy} onClick={remove}>{busy ? '削除中…' : '削除'}</button> : undefined}>
       {isNew && <div class="step"><b class={step === 1 ? '' : 'off'}>1</b>基本と当日 <span style="opacity:.5">→</span> <b class={step === 2 ? '' : 'off'}>2</b>やること</div>}
       {step === 1 ? (
         <>

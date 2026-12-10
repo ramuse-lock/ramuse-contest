@@ -139,7 +139,7 @@ function TaskRow({ t }: { t: Task }) {
   const toggle = (e: Event) => {
     e.stopPropagation();
     if (!t.済 && MONEY_KINDS.includes(t.種別) && !t.台帳ID && amt > 0) { openModal({ type: 'task', contestId: t.大会ID, task: t, markDone: true }); return; }
-    saveTasks([{ ...t, 済: !t.済 }]).catch(() => {});
+    saveTasks([{ ...t, 済: !t.済 }], t.済 ? '未に戻しました' : '済にしました').catch(() => {});
   };
   return (
     <div class="row" onClick={open} role={IS_KID ? undefined : 'button'}>

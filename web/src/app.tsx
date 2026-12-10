@@ -2,8 +2,8 @@
 import { computed } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { route, go } from './router';
-import { IS_KID, registerPinPrompter } from './api';
-import { syncing, error, bundle, toast, refresh } from './store';
+import { IS_KID, registerPinPrompter, PIN_WRONG } from './api';
+import { syncing, error, bundle, toast, closeToast, refresh } from './store';
 import { useEffect } from 'preact/hooks';
 import { modals, pinReq } from './modal';
 import { Icon, Sheet } from './ui';
@@ -17,6 +17,7 @@ import { Settings } from './views/Settings';
 import { ContestForm } from './views/ContestForm';
 import { TaskSheet } from './views/TaskSheet';
 import { LedgerChooser, ReceiptForm, CarForm, SettleForm, LedgerDetail } from './views/LedgerForms';
+import { BalanceDetail } from './views/BalanceDetail';
 
 const tab = computed(() => {
   const r = route.value;
@@ -75,7 +76,9 @@ export function App() {
       </nav>
       {modals.value.map((s, i) => <ModalView state={s} depth={i} />)}
       {pinReq.value && <PinSheet message={pinReq.value.message} resolve={pinReq.value.resolve} />}
-      {toast.value && <div class="toast" role="status">{toast.value}</div>}
+      {toast.value && (toast.value.err
+        ? <div class="toast err" role="alert" onClick={closeToast}><span>{toast.value.msg}</span><button class="tclose" aria-label="閉じる" onClick={closeToast}><Icon name="close" /></button></div>
+        : <div class="toast" role="status">{toast.value.msg}</div>)}
     </>
   );
 }
@@ -101,6 +104,7 @@ function ModalView({ state: s, depth }: { state: ModalState; depth: number }) {
       case 'car': return <CarForm contestId={s.contestId} />;
       case 'settle': return <SettleForm from={s.from} to={s.to} amount={s.amount} />;
       case 'ledger-detail': return <LedgerDetail ledger={s.ledger} />;
+      case 'balance': return <BalanceDetail fam={s.fam} />;
     }
   })();
   return <div class="modal-layer" style={style}>{body}</div>;
@@ -109,10 +113,12 @@ function ModalView({ state: s, depth }: { state: ModalState; depth: number }) {
 function PinSheet({ message, resolve }: { message: string; resolve: (pin: string | null) => void }) {
   const [v, setV] = useState('');
   const done = (pin: string | null) => { pinReq.value = null; resolve(pin); };
+  const wrong = message === PIN_WRONG;
+  // 見える字で 4 桁。誕生日なので隠さない（覚えていない 4 桁を打たせない）
   return (
-    <Sheet title="大人用PIN" top onClose={() => done(null)} footer={<button class="save" disabled={v.length < 4} onClick={() => done(v)}><Icon name="lock_open" />この端末で覚える</button>}>
-      <div class="empty" style={`padding:8px 4px 0${/違います/.test(message) ? ';color:var(--red)' : ''}`}>{message}</div>
-      <div class="pin"><input type="password" inputMode="numeric" pattern="[0-9]*" maxLength={6} autoFocus value={v} onInput={(e) => setV((e.target as HTMLInputElement).value.replace(/\D/g, ''))} onKeyDown={(e) => { if (e.key === 'Enter' && v.length >= 4) done(v); }} /></div>
+    <Sheet title="お子さんの誕生日 4 桁" top onClose={() => done(null)} footer={<button class="save" disabled={v.length !== 4} onClick={() => done(v)}><Icon name="lock_open" />この端末で覚える</button>}>
+      <div class="empty" id="pin-msg" role={wrong ? 'alert' : undefined} style={`padding:8px 4px 0${wrong ? ';color:var(--red)' : ''}`}>{message}</div>
+      <div class="pin"><input type="text" inputMode="numeric" pattern="[0-9]*" autoComplete="off" autoCorrect="off" spellcheck={false} maxLength={4} aria-label="お子さんの誕生日 4 桁" aria-describedby="pin-msg" autoFocus value={v} onInput={(e) => { const el = e.target as HTMLInputElement; const d = el.value.replace(/\D/g, '').slice(0, 4); if (el.value !== d) el.value = d; setV(d); }} onKeyDown={(e) => { if (e.key === 'Enter' && v.length === 4) done(v); }} /></div>
     </Sheet>
   );
 }

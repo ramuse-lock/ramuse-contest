@@ -143,3 +143,8 @@ export function Sheet({ title, onClose, children, footer, left, right, top = fal
     </>
   );
 }
+
+/** 保存・削除ボタンの中身。押したら「保存中…」に変わり、くるくるが回る（reduced-motion では止まる） */
+export function BusyLabel({ busy, text = '保存中…', children }: { busy: boolean; text?: string; children: ComponentChildren }) {
+  return busy ? <><Icon name="progress_activity" className="spin" />{text}</> : <>{children}</>;
+}

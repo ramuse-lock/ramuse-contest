@@ -10,7 +10,8 @@ export type ModalState =
   | { type: 'receipt'; contestId?: string; kind?: 'receipt' | 'car' | 'other' }
   | { type: 'car'; contestId?: string }
   | { type: 'settle'; from?: string; to?: string; amount?: number }
-  | { type: 'ledger-detail'; ledger: Ledger };
+  | { type: 'ledger-detail'; ledger: Ledger }
+  | { type: 'balance'; fam: string };
 
 export const modals = signal<ModalState[]>([]);
 export const openModal = (s: ModalState) => { modals.value = [...modals.value, s]; };

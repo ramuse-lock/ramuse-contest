@@ -5,6 +5,7 @@
 //   script 注入は Google のログインCookieを一緒に送るため、端末が Google にログインしていると
 //   アカウント選択画面（HTML）へ飛ばされ、JSONPのコールバックが永久に来ない＝タイムアウトになる。
 //   fetch なら credentials:'omit' でCookieを送らないので、誰の端末でも匿名アクセスとして通る。
+import { signal } from '@preact/signals';
 import type { Bundle, CalEvent } from './types';
 
 export const EXEC_URL =
@@ -90,13 +91,33 @@ export const fetchCalendar = (year: number, month: number) =>
   call<CalEvent[]>({ action: 'calendar', year, month, t: Date.now() }).then(unwrap);
 
 // ---- PIN ----
+// PIN は家庭ごとに 1 つ（その家の子の誕生日 4 桁）。サーバーは 3 つのどれでも書き込みを通す。
+// 端末は最初の 1 回だけ聞き、localStorage に覚える。値はログや画面に出さない。
 const PIN_KEY = 'ramuse.pin';
+const HOME_KEY = 'ramuse.home'; // この端末の家庭（'Airi'|'Miha'|'Rinka'）。whoAmIV2 の答え
 export function getPin(): string { try { return localStorage.getItem(PIN_KEY) || ''; } catch { return ''; } }
-export function setPin(pin: string) { try { if (pin) localStorage.setItem(PIN_KEY, pin); else localStorage.removeItem(PIN_KEY); } catch { /* noop */ } }
+export function setPin(pin: string) {
+  try { if (pin) localStorage.setItem(PIN_KEY, pin); else { localStorage.removeItem(PIN_KEY); localStorage.removeItem(HOME_KEY); } } catch { /* noop */ }
+  if (!pin) homeFam.value = '';
+}
+function readHome(): string { try { return localStorage.getItem(HOME_KEY) || ''; } catch { return ''; } }
+/** この端末の家庭。分からなければ ''（whoAmIV2 がまだ無いサーバー・未入力） */
+export const homeFam = signal<string>(readHome());
 
 // PIN入力を求めるUIは app 側で登録する（循環参照を避ける）
 let pinPrompter: ((message: string) => Promise<string | null>) | null = null;
 export function registerPinPrompter(fn: (message: string) => Promise<string | null>) { pinPrompter = fn; }
+
+// 同時に 2 つの保存が PIN を待っても、シートは 1 枚・答えは両方に渡す（後の呼び出しが前の答えを消さない）
+let pending: Promise<string | null> | null = null;
+function askPin(message: string): Promise<string | null> {
+  if (!pinPrompter) return Promise.resolve(null);
+  if (!pending) pending = pinPrompter(message).finally(() => { pending = null; });
+  return pending;
+}
+
+export const PIN_ASK = 'お子さんの誕生日 4 桁を入れてください（例：5月9日 → 0509）。この端末で 1 回だけです。';
+export const PIN_WRONG = '誕生日の 4 桁が違うようです。月と日を 2 桁ずつ（5月9日 → 0509）でもう一度。';
 
 export class RpcError extends Error {}
 
@@ -107,24 +128,76 @@ function b64url(s: string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-// 書き込みRPC。PINが無ければ入力を促し、違えば1回だけ聞き直す。
+type RpcRes<T> = { ok: boolean; value?: T; error?: string };
+// サーバーの約束：PIN が通らないときのエラー文言には「PIN」が入る
+const isPinError = (e?: string) => /PIN/.test(e || '');
+const rawRpc = <T>(method: string, pin: string, args: unknown[]) =>
+  call<RpcRes<T>>({ action: 'v2rpc', method, pin, args64: b64url(JSON.stringify(args)), t: Date.now() });
+
+// PIN が通ったあとに、どの家庭の PIN かを聞いて覚える。whoAmIV2 がまだ無いサーバー・通信の失敗は黙って無視
+let whoInflight = false;
+export async function learnHome(pin = getPin()): Promise<void> {
+  if (!pin || whoInflight || IS_KID) return;
+  whoInflight = true;
+  try {
+    const res = await rawRpc<string>('whoAmIV2', pin, []);
+    const fam = res && res.ok && typeof res.value === 'string' ? res.value : '';
+    if (fam && getPin() === pin) {
+      try { localStorage.setItem(HOME_KEY, fam); } catch { /* noop */ }
+      homeFam.value = fam;
+    }
+  } catch { /* 黙って無視 */ } finally { whoInflight = false; }
+}
+
+// 入れた PIN を覚える（覚えたら家庭名も聞く）
+function remember(pin: string) {
+  const fresh = getPin() !== pin;
+  setPin(pin);
+  if (fresh || !homeFam.value) void learnHome(pin);
+}
+
+// 書き込みRPC。PINが無ければ入力を促し、違えば聞き直す（3 回まで）。
+// 覚えた PIN を消すのは、サーバーが「PIN」を含むエラーを返したときだけ。通信の失敗・ほかのエラーでは消さない。
 export async function rpc<T>(method: string, args: unknown[]): Promise<T> {
   if (IS_KID) throw new RpcError('子供用アプリからは変更できません');
   let pin = getPin();
-  let message = '変更を保存するにはPINが必要です。設定シートの「大人用PIN」の4桁を入れてください。';
+  let message = PIN_ASK;
   for (let attempt = 0; attempt < 3; attempt++) {
+    const entered = !pin;
     if (!pin) {
-      if (!pinPrompter) throw new RpcError('PINが必要です');
-      const entered = await pinPrompter(message);
-      if (!entered) throw new RpcError('キャンセルしました');
-      pin = entered;
+      const v = await askPin(message);
+      if (!v) throw new RpcError('キャンセルしました');
+      pin = v;
     }
-    const res = await call<{ ok: boolean; value?: T; error?: string }>({
-      action: 'v2rpc', method, pin, args64: b64url(JSON.stringify(args)), t: Date.now(),
-    });
-    if (res.ok) { setPin(pin); return res.value as T; }
-    if (/PIN/.test(res.error || '')) { setPin(''); pin = ''; message = 'PINが違います。もう一度入れてください。'; continue; }
-    throw new RpcError(res.error || 'error');
+    let res: RpcRes<T>;
+    try {
+      res = await rawRpc<T>(method, pin, args);
+    } catch (e) {
+      // 通信の失敗。入れたばかりの PIN は捨てずに覚えておく（違っていれば次の保存でサーバーが PIN のエラーを返し、そこで聞き直す）
+      if (entered) setPin(pin);
+      throw e;
+    }
+    if (res && res.ok) { remember(pin); return res.value as T; }
+    const err = (res && res.error) || 'error';
+    if (isPinError(err)) { setPin(''); pin = ''; message = PIN_WRONG; continue; }
+    // PIN の確かめは通った（ほかの理由で失敗）→ PIN は正しいので覚える
+    remember(pin);
+    throw new RpcError(err);
   }
-  throw new RpcError('PINが違います');
+  throw new RpcError('誕生日の 4 桁が違います');
+}
+
+/** 設定の「PIN を入れ直す」。書き込みはせず checkPinV2 で確かめてから覚える */
+export async function reenterPin(): Promise<boolean> {
+  if (IS_KID) return false;
+  let message = PIN_ASK;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const v = await askPin(message);
+    if (!v) return false;
+    const res = await rawRpc<boolean>('checkPinV2', v, []);
+    if (res && res.ok && res.value === true) { setPin(''); remember(v); return true; }
+    if (res && !res.ok && !isPinError(res.error)) throw new RpcError(res.error || 'error');
+    message = PIN_WRONG;
+  }
+  return false;
 }

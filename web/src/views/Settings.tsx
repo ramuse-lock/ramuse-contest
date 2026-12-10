@@ -1,8 +1,8 @@
-// 設定：燃料の単価・PIN・ぼかし（車と行き先は登録しない。車代の記録のたびにその場で入れる）
-import { useState } from 'preact/hooks';
-import { settings, saveSetting } from '../store';
-import { setPin } from '../api';
-import { num } from '../model';
+// 設定：燃料の単価・この端末の家庭と PIN（誕生日 4 桁）・ぼかし（車と行き先は登録しない。車代の記録のたびにその場で入れる）
+import { useState, useEffect } from 'preact/hooks';
+import { settings, saveSetting, showToast } from '../store';
+import { getPin, homeFam, learnHome, reenterPin } from '../api';
+import { num, famJa } from '../model';
 import { Icon, Glass, SectionHead } from '../ui';
 import { go } from '../router';
 
@@ -11,6 +11,20 @@ const FUELS = [{ key: 'ガソリン単価', label: 'レギュラー' }, { key: '
 
 export function Settings() {
   const [price, setPrice] = useState<Record<string, string>>(() => Object.fromEntries(FUELS.map((f) => [f.key, String(settings.value[f.key] || '')])));
+  const [checking, setChecking] = useState(false);
+  const hasPin = !!getPin();
+  // 前から PIN を覚えている端末は家庭名をまだ持っていない → 黙って 1 回聞く（whoAmIV2 が無いサーバーでは何も起きない）
+  useEffect(() => { if (hasPin && !homeFam.value) void learnHome(); }, []);
+  async function redoPin() {
+    if (checking) return;
+    setChecking(true);
+    try {
+      const ok = await reenterPin();
+      if (ok) showToast('覚えました');
+    } catch (e) {
+      showToast(`確かめられませんでした：${(e as Error).message || 'error'}`, true);
+    } finally { setChecking(false); }
+  }
   const noblur = (() => { try { return localStorage.getItem('ramuse.noblur') === '1'; } catch { return false; } })();
 
   async function savePrice(key: string) {
@@ -35,7 +49,8 @@ export function Settings() {
       </div>
       <div class="sec"><SectionHead title="この端末" />
         <Glass className="list">
-          <button class="row" onClick={() => { setPin(''); alert('次に保存するときにPINを聞きます'); }}><span class="tile t-mu"><Icon name="password" /></span><div class="t">PINを忘れさせる<small>次の保存時に聞き直します</small></div><Icon name="chevron_right" style="color:var(--mu2)" /></button>
+          <div class="row"><span class="tile t-mu"><Icon name="home" /></span><div class="t">この端末：{homeFam.value ? `${famJa(homeFam.value)}の家` : hasPin ? '誕生日の 4 桁を覚えています' : 'まだ入れていません'}<small class="wrap">保存するときに使う、お子さんの誕生日 4 桁</small></div></div>
+          <button class="row" aria-busy={checking} disabled={checking} onClick={redoPin}><span class="tile t-mu"><Icon name="password" /></span><div class="t">{checking ? '確かめています…' : 'PIN を入れ直す'}<small class="wrap">お子さんの誕生日 4 桁（例：5月9日 → 0509）</small></div><Icon name="chevron_right" style="color:var(--mu2)" /></button>
           <button class="row" onClick={toggleBlur}><span class="tile t-mu"><Icon name="blur_on" /></span><div class="t">ガラスのぼかし<small>{noblur ? 'オフ（軽い）。タップでオン' : 'オン。重い端末はタップでオフ'}</small></div><Icon name="chevron_right" style="color:var(--mu2)" /></button>
         </Glass>
       </div>

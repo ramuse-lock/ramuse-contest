@@ -18,11 +18,14 @@ export const syncing = signal(false);
 export const error = signal<string | null>(null);
 export const lastSync = signal<string | null>(load<string>(`${KEY}.lastSync`));
 export const today = signal(todayStr());
-export const toast = signal<string | null>(null);
-export function showToast(msg: string) {
-  toast.value = msg;
-  window.setTimeout(() => { if (toast.value === msg) toast.value = null; }, 2800);
+// できた＝2.8 秒で消える。失敗（err）＝押して閉じるまで残す（楽観更新が戻ったことに気づけるように）
+export const toast = signal<{ msg: string; err: boolean } | null>(null);
+export function showToast(msg: string, err = false) {
+  const t = { msg, err };
+  toast.value = t;
+  if (!err) window.setTimeout(() => { if (toast.value === t) toast.value = null; }, 2800);
 }
+export const closeToast = () => { toast.value = null; };
 
 export const families = computed(() => bundle.value?.families || ['Airi', 'Miha', 'Rinka']);
 export const contests = computed(() => (bundle.value?.contests || []).filter((c) => c.コンテスト名));
@@ -125,16 +128,18 @@ async function mutate<T>(apply: (b: Bundle) => Bundle, send: () => Promise<T>, o
   } catch (e) {
     if (before) { bundle.value = before; save(`${KEY}.bundle`, before); }
     const msg = (e as Error).message || '保存できませんでした';
-    showToast(msg === 'キャンセルしました' ? msg : `保存できませんでした：${msg}`);
+    if (msg === 'キャンセルしました') showToast(msg);
+    else showToast(`保存できませんでした：${msg}`, true);
     throw e;
   }
 }
 
-export function saveTasks(list: Task[]) {
+export function saveTasks(list: Task[], okMsg = '保存しました') {
   const norm = list.map((t) => ({ ...t, ID: t.ID || uid('t'), 期限日: t.当日 ? '' : t.期限日, 済日: t.済 ? (t.済日 || today.value) : '' }));
   return mutate(
     (b) => ({ ...b, tasks: upsertBy(b.tasks, norm) }),
     () => rpc<Task[]>('saveTasksV2', [norm]),
+    okMsg,
   ).then(() => norm);
 }
 export function deleteTask(id: string) {
@@ -152,14 +157,14 @@ export function deleteContest(id: string) {
 export function saveLedger(l: Ledger) {
   const items = typeof l.明細JSON === 'string' ? [] : l.明細JSON;
   const norm: Ledger = { ...l, ID: l.ID || uid('l'), 合計: sumItems(items), 負担JSON: shareItems(items, families.value, l.支払者), 作成日時: l.作成日時 || new Date().toISOString() };
-  return mutate((b) => ({ ...b, ledger: upsertBy(b.ledger || [], [norm]) }), () => rpc<Ledger>('saveLedgerV2', [norm]), '記録しました').then(() => norm);
+  return mutate((b) => ({ ...b, ledger: upsertBy(b.ledger || [], [norm]) }), () => rpc<Ledger>('saveLedgerV2', [norm]), '保存しました').then(() => norm);
 }
 export function deleteLedger(id: string) {
   return mutate((b) => ({ ...b, ledger: (b.ledger || []).filter((l) => l.ID !== id) }), () => rpc<boolean>('deleteLedgerV2', [id]), '削除しました');
 }
 export function saveDestination(d: Destination) {
   const norm = { ...d, ID: d.ID || uid('d') };
-  return mutate((b) => ({ ...b, destinations: upsertBy(b.destinations || [], [norm]) }), () => rpc<Destination>('saveDestinationV2', [norm])).then(() => norm);
+  return mutate((b) => ({ ...b, destinations: upsertBy(b.destinations || [], [norm]) }), () => rpc<Destination>('saveDestinationV2', [norm]), '保存しました').then(() => norm);
 }
 export function deleteDestination(id: string) {
   return mutate((b) => ({ ...b, destinations: (b.destinations || []).filter((d) => d.ID !== id) }), () => rpc<boolean>('deleteDestinationV2', [id]), '削除しました');
@@ -168,5 +173,5 @@ export function saveCars(list: Car[]) {
   return mutate((b) => ({ ...b, cars: list }), () => rpc<Car[]>('saveCarsV2', [list]), '保存しました');
 }
 export function saveSetting(key: string, value: string | number) {
-  return mutate((b) => ({ ...b, settings: { ...b.settings, [key]: value } }), () => rpc('saveSettingV2', [key, value]));
+  return mutate((b) => ({ ...b, settings: { ...b.settings, [key]: value } }), () => rpc('saveSettingV2', [key, value]), '保存しました');
 }

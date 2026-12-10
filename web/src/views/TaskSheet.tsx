@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { families, today, contests, ledger, saveTasks, deleteTask, saveLedger } from '../store';
 import { famJa, uid, yen, num, MONEY_KINDS, breakdownOf, familyAmount, taskAmount, itemsOf, goesToCalendar } from '../model';
 import type { Task, TaskKind, Ledger, LedgerItem, TaskBreakdown } from '../types';
-import { Sheet, Field, Seg, Toggle, Icon, Glass, WhoPicker, OnePicker } from '../ui';
+import { Sheet, Field, Seg, Toggle, Icon, Glass, WhoPicker, OnePicker, BusyLabel } from '../ui';
 import { closeModal, lastPayer, rememberPayer } from '../modal';
 
 const KINDS: { v: TaskKind; label: string; icon: string }[] = [
@@ -104,7 +104,7 @@ export function TaskSheet({ contestId, task, markDone, preset }: { contestId: st
           next.台帳ID = saved.ID;
         }
       }
-      await saveTasks([next]);
+      await saveTasks([next], willUpdate ? '保存しました（台帳も書き直しました）' : willLog && logIt && next.台帳ID ? '保存しました（台帳に1行）' : '保存しました');
       closeModal();
     } catch { /* トースト済み */ } finally { setBusy(false); }
   }
@@ -116,8 +116,8 @@ export function TaskSheet({ contestId, task, markDone, preset }: { contestId: st
 
   return (
     <Sheet title={isNew ? 'やることを追加' : 'やることを編集'} onClose={closeModal}
-      right={!isNew ? <button class="cancel right danger" onClick={remove}>削除</button> : undefined}
-      footer={<button class="save" disabled={!canSave || busy} onClick={save}><Icon name="check" />{willUpdate ? '保存して台帳を書き直す' : willLog && logIt ? '保存して台帳に1行' : '保存する'}</button>}>
+      right={!isNew ? <button class="cancel right danger" aria-busy={busy} disabled={busy} onClick={remove}>{busy ? '削除中…' : '削除'}</button> : undefined}
+      footer={<button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />{willUpdate ? '保存して台帳を書き直す' : willLog && logIt ? '保存して台帳に1行' : '保存する'}</BusyLabel></button>}>
       <Glass className="fgrp">
         {isNew && (
           <div class="fld"><span class="lb">種類</span><div class="chips">

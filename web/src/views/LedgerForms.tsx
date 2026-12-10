@@ -3,7 +3,7 @@ import { useState } from 'preact/hooks';
 import { families, today, contests, ledger, settings, saveLedger, deleteLedger, saveSetting } from '../store';
 import { famJa, num, yen, uid, shareItems, sumItems, fmtMD, fmtDow, itemsOf, owedOf, daysUntil, parseJson } from '../model';
 import type { Ledger, LedgerItem } from '../types';
-import { Sheet, Field, Seg, Icon, Glass, WhoPicker, OnePicker, Pill, Avatar } from '../ui';
+import { Sheet, Field, Seg, Icon, Glass, WhoPicker, OnePicker, Pill, Avatar, BusyLabel } from '../ui';
 import { openModal, replaceModal, closeModal, lastPayer, rememberPayer } from '../modal';
 
 function nearContests() {
@@ -62,7 +62,7 @@ export function ReceiptForm({ contestId: initContest, kind: initKind }: { contes
     } catch { /* */ } finally { setBusy(false); }
   }
   return (
-    <Sheet title={isCar ? '交通費' : 'レシート'} onClose={closeModal} footer={<button class="save" disabled={!canSave || busy} onClick={save}><Icon name="check" />保存する {total ? yen(total) : ''}</button>}>
+    <Sheet title={isCar ? '交通費' : 'レシート'} onClose={closeModal} footer={<button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />保存する {total ? yen(total) : ''}</BusyLabel></button>}>
       <Glass className="fgrp">
         <Field label="種類"><Seg small options={RECEIPT_KINDS} value={kind} onChange={pickKind} /></Field>
         <Field label="払った人"><OnePicker fams={fams} value={payer} onChange={setPayer} /><span class="unit">{famJa(payer)}の財布から</span></Field>
@@ -199,7 +199,7 @@ export function CarForm({ contestId: initContest }: { contestId?: string }) {
     } catch { /* */ } finally { setBusy(false); }
   }
   return (
-    <Sheet title="車代" onClose={closeModal} footer={<button class="save" disabled={!canSave || busy} onClick={save}><Icon name="check" />台帳に{rows.length || 1}行 {total ? yen(total) : ''}</button>}>
+    <Sheet title="車代" onClose={closeModal} footer={<button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />台帳に{rows.length || 1}行 {total ? yen(total) : ''}</BusyLabel></button>}>
       <Glass className="list" style="margin-bottom:10px">
         <button class="row" onClick={() => replaceModal({ type: 'receipt', contestId: contestId || undefined, kind: 'car' })}>
           <span class="tile t-teal"><Icon name="receipt_long" /></span>
@@ -300,7 +300,7 @@ export function SettleForm({ from: f0, to: t0, amount: a0 }: { from?: string; to
     } catch { /* */ } finally { setBusy(false); }
   }
   return (
-    <Sheet title="受け取り・支払い" onClose={closeModal} footer={<button class="save" disabled={!canSave || busy} onClick={save}><Icon name="check" />記録する</button>}>
+    <Sheet title="受け取り・支払い" onClose={closeModal} footer={<button class={`save${busy ? ' busy' : ''}`} aria-busy={busy} disabled={!canSave || busy} onClick={save}><BusyLabel busy={busy}><Icon name="check" />記録する</BusyLabel></button>}>
       <Glass className="fgrp">
         <Field label="払った人"><OnePicker fams={fams} value={from} onChange={setFrom} /></Field>
         <Field label="受け取った人"><OnePicker fams={fams} value={to} onChange={setTo} /></Field>
@@ -327,7 +327,7 @@ export function LedgerDetail({ ledger: l }: { ledger: Ledger }) {
   }
   return (
     <Sheet title={l.内容} onClose={closeModal} left={<span class="cancel" />} right={<button class="cancel right" onClick={closeModal}>閉じる</button>}
-      footer={<button class="save sub" style="color:var(--red)" disabled={busy} onClick={remove}><Icon name="delete" />削除</button>}>
+      footer={<button class={`save sub${busy ? ' busy' : ''}`} style="color:var(--red)" aria-busy={busy} disabled={busy} onClick={remove}><BusyLabel busy={busy} text="削除中…"><Icon name="delete" />削除</BusyLabel></button>}>
       <div class="empty" style="text-align:left;padding:4px 4px 10px">{fmtMD(l.日付)} {fmtDow(l.日付)} · {famJa(l.支払者)}払{c ? ` · ${c.コンテスト名}` : ''}{l.メモ ? ` · ${l.メモ}` : ''}</div>
       <Glass className="list">
         {items.map((it) => <div class="row"><div class="t">{it.label}<small>{it.targets.map(famJa).join('・')}</small></div><div class="v">{yen(it.amount)}</div></div>)}
