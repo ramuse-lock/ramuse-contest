@@ -1,7 +1,8 @@
 // 大会の追加（2ステップ：基本と当日 → やることテンプレ）／編集（やることもここから触れる）
 import { useState } from 'preact/hooks';
 import { families, today, tasks, saveContest, saveTasks, deleteContest } from '../store';
-import { docsOf, uid, yen, tasksOf, taskIcon, taskAmount, fmtMD, taskAmountText, taskDateShort } from '../model';
+import { docsOf, uid, yen, tasksOf, taskIcon, taskAmount, fmtMD, taskAmountText, taskDateShort, parseResult, composeResult } from '../model';
+import type { ResultLevel } from '../model';
 import type { Contest, Task, TaskKind } from '../types';
 import { Sheet, Field, Seg, Toggle, Icon, Glass, Pill, SectionHead, BusyLabel } from '../ui';
 import { closeModal, openModal } from '../modal';
@@ -36,7 +37,11 @@ export function ContestForm({ contest }: { contest?: Contest }) {
   const [tpl, setTpl] = useState<Tpl>({ entry: true, entryStart: '', entryStartTime: '', entryDl: '', music: '当日CD', musicDl: '', backup: false, fee: '', feeMode: '当日', feeDl: '', view: '', viewMode: '不要', viewDl: '' });
   const [busy, setBusy] = useState(false);
   const set = (k: keyof Contest, v: unknown) => setC({ ...c, [k]: v } as Contest);
-  const isPast = !!c.開催日 && c.開催日 < today.value;
+  // 結果はシートの `結果` 1列に「段＋予選通過」を書く（model.ts の composeResult）。古い値はそのまま読める
+  const res = parseResult(c.結果);
+  const setResult = (level: ResultLevel, passed: boolean) => set('結果', composeResult(level, passed));
+  // 結果は当日の夜に入れることが多いので、開催日の当日から結果の欄を出す
+  const isPast = !!c.開催日 && c.開催日 <= today.value;
   const canSave = c.コンテスト名.trim().length > 0 && !!c.開催日;
   const myTasks = contest ? tasksOf(tasks.value, contest.ID) : [];
   const previewTasks = buildTasks('preview', tpl, families.value.length);
@@ -116,11 +121,18 @@ export function ContestForm({ contest }: { contest?: Contest }) {
           {(isPast || c.結果) && (
             <div class="sec"><div class="kicker" style="padding:0 2px 6px">結果</div>
               <Glass className="fgrp">
+                {/* 段（出場のみ／入賞／優勝）と予選通過を別々に選ぶ。1位で通過＝優勝＋予選通過（2026-12-14 社長）。
+                    予選通過は入賞を含むので、通過を入れると「出場のみ」は入賞に上がり、「出場のみ」を選ぶと通過は外れる */}
                 <Field label="結果">
-                  <select value={c.結果} onChange={(e) => set('結果', (e.target as HTMLSelectElement).value)}>
-                    <option value="">未入力</option><option>出場のみ</option><option>予選通過</option><option>入賞</option><option>優勝</option>
-                  </select>
+                  <Seg small options={[{ v: '出場のみ', label: '出場のみ' }, { v: '入賞', label: '入賞' }, { v: '優勝', label: '優勝' }]}
+                    value={res.level as Exclude<ResultLevel, ''>}
+                    onChange={(v) => v === res.level && !res.passed ? set('結果', '') : setResult(v, v === '出場のみ' ? false : res.passed)} />
                 </Field>
+                {(c.ラウンド === '予選' || res.passed) && (
+                  <Field label="予選通過">
+                    <Toggle on={res.passed} onChange={(on) => setResult(on && (res.level === '' || res.level === '出場のみ') ? '入賞' : res.level, on)} />
+                  </Field>
+                )}
                 <Field label="順位など"><input value={c.結果詳細} onInput={(e) => set('結果詳細', (e.target as HTMLInputElement).value)} placeholder="5位" /></Field>
               </Glass>
             </div>

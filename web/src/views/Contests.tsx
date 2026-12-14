@@ -1,7 +1,7 @@
 import { signal } from '@preact/signals';
 import { IS_KID } from '../api';
-import { upcoming, past, tasks, today } from '../store';
-import { tasksOf, progress, nearestDeadline, daysUntil, fmtDay, fmtDow, parseDate, MONEY_KINDS, taskPriceLabel, roundClass, participation, PARTICIPATION_LABEL, dtileClass, hasResult, isChampion, placement } from '../model';
+import { upcoming, past, tasks, today, contests } from '../store';
+import { tasksOf, progress, nearestDeadline, daysUntil, fmtDay, fmtDow, parseDate, MONEY_KINDS, taskPriceLabel, roundClass, participation, PARTICIPATION_LABEL, dtileClass, hasResult, isChampion, placement, parseResult, passedPrelim } from '../model';
 import type { Contest } from '../types';
 import { Icon, Pill, TypeBadge, Glass } from '../ui';
 import { go } from '../router';
@@ -47,8 +47,8 @@ function Card({ c, pastMode }: { c: Contest; pastMode: boolean }) {
   const near = nearestDeadline(ts, today.value);
   const dayItem = ts.find((t) => t.当日 && !t.済 && t.種別 === 'backup_cd');
   const fee = ts.find((t) => t.種別 === 'entry_fee' && t.当日 && !t.済);
-  const part = participation(c, ts);
-  const advanced = /通過|進出/.test(c.結果 || '');
+  const part = participation(c, ts, contests.value);
+  const advanced = passedPrelim(c);
   const finalLink = c.ラウンド === '予選' && c.シリーズ名 ? findFinal(c) : null;
   return (
     <button class={`ccard glass${!pastMode && part !== 'confirmed' ? ' tentative' : ''}`} onClick={() => go(`/contest/${encodeURIComponent(c.ID)}`)}>
@@ -94,11 +94,13 @@ function orderText(c: Contest): string {
 }
 // 入賞・優勝・予選通過は同じ重さなので、ラベルの色も1つ（金）にする
 export function resultTone(result: string): string {
-  return /入賞|優勝|通過|進出/.test(result) ? 'p-acc' : 'p-mu';
+  const r = parseResult(result);
+  return r.level === '入賞' || r.level === '優勝' ? 'p-acc' : 'p-mu';
 }
 export function resultIcon(result: string): string | undefined {
-  if (/優勝/.test(result)) return 'trophy';
-  return /入賞|通過|進出/.test(result) ? 'workspace_premium' : undefined;
+  const r = parseResult(result);
+  if (r.level === '優勝') return 'trophy';
+  return r.level === '入賞' ? 'workspace_premium' : undefined;
 }
 
 function findFinal(c: Contest) {
@@ -108,19 +110,19 @@ function findFinal(c: Contest) {
 function fmtMonthDay(s: string) { const d = parseDate(s); return d ? `${d.getMonth() + 1}/${d.getDate()}` : ''; }
 function shortName(s: string) { return s.replace(/ (事前振込|振込|事前|持参)$/, ''); }
 
+// 予選通過は必ず入賞を含む（入賞した上で決勝へ）ので、「N回入賞（うちM回 予選通過）」の形で出す（2026-12-14 社長）。優勝も入賞に数える
 function YearStats() {
   const y = new Date().getFullYear();
   const list = past.value.filter((c) => c.開催日.startsWith(String(y)));
-  const prize = list.filter((c) => /入賞|優勝/.test(c.結果)).length;
-  const pass = list.filter((c) => /通過|進出/.test(c.結果)).length;
+  const prize = list.filter(hasResult).length;
+  const pass = list.filter((c) => hasResult(c) && passedPrelim(c)).length;
   return (
     <Glass className="result yearcard" style="margin-bottom:10px">
       <div style="flex:1">
         <div class="kicker">{y}年の結果</div>
         <div class="stats3">
-          <div><span class="big">{prize}</span><small>入賞</small></div>
-          <div><span class="big">{pass}</span><small>予選通過</small></div>
-          <div><span class="big">{list.length}</span><small>出場</small></div>
+          <div><span class="big">{prize}</span><small>回入賞</small>{pass > 0 && <small class="sub">（うち{pass}回 予選通過）</small>}</div>
+          <div><span class="big">{list.length}</span><small>回出場</small></div>
         </div>
       </div>
       <Icon name="emoji_events" fill style="font-size:44px;color:var(--acc);opacity:.6" />

@@ -236,18 +236,46 @@ export const KIND_LABEL: Record<string, string> = { entry: 'エントリー', mu
 // confirmed = 出ることが決まっている ／ unentered = まだエントリーしていない（予定として入れてあるだけ）
 // tentative = 決勝だが進出が未定（枠を空けてあるだけ）
 export type Participation = 'confirmed' | 'unentered' | 'tentative';
-export function participation(c: Contest, ts: Task[]): Participation {
-  if (c.ラウンド === '決勝' && String(c.決勝ステータス || '') !== '進出決定') return 'tentative';
+// 決勝は「進出が決まっていれば」これから出る大会として普通に扱う（2026-12-14 社長）。
+// 決まった＝編集で「進出決定」にした、または同じシリーズの予選のどれかが予選通過。
+// 進出が決まった決勝は、エントリーのやることが未済でもグレーにしない（やることの点と期限のピルには残る）。
+// 以前は予選を通過して進出決定にしても、決勝のエントリーが未済だと「未エントリー」で灰色のままだった。
+export function finalAdvanced(c: Contest, all: Contest[] = []): boolean {
+  if (c.ラウンド !== '決勝') return false;
+  if (String(c.決勝ステータス || '') === '進出決定') return true;
+  const s = String(c.シリーズ名 || '').trim();
+  return !!s && all.some((x) => x.ラウンド === '予選' && String(x.シリーズ名 || '').trim() === s && !x.キャンセル && parseResult(x.結果).passed);
+}
+export function participation(c: Contest, ts: Task[], all: Contest[] = []): Participation {
+  if (c.ラウンド === '決勝') return finalAdvanced(c, all) ? 'confirmed' : 'tentative';
   const entry = ts.find((t) => t.種別 === 'entry');
   if (entry && !entry.済) return 'unentered';
   return 'confirmed';
 }
 export const PARTICIPATION_LABEL: Record<Participation, string> = { confirmed: '', unentered: '未エントリー', tentative: '進出待ち' };
 
-// 結果を残したか。入賞・優勝・予選通過はどれも同じ重さ（予選通過＝上位に入って決勝へ進んだということ）。
-// 差がつくのは「出場のみ」との間だけ
-export const hasResult = (c: Contest) => /入賞|優勝|通過|進出/.test(String(c.結果 || ''));
-export const isChampion = (c: Contest) => /優勝/.test(String(c.結果 || ''));
+// ---- 結果（2026-12-14 社長）----
+// 「段」（出場のみ／入賞／優勝）と「予選通過したか」を別々に持つ。予選通過は必ず入賞を含む（入賞した上で決勝へ）。
+// シートは今までどおり `結果` 1列。書き方：
+//   出場のみ／入賞／優勝 … 段だけ
+//   予選通過             … 入賞＋予選通過（以前からある値。そのまま読める）
+//   優勝・予選通過       … 優勝＋予選通過（1位で通過したとき）
+// 「進出」を含む古い値も予選通過として読む。
+export type ResultLevel = '' | '出場のみ' | '入賞' | '優勝';
+export function parseResult(s: string | undefined): { level: ResultLevel; passed: boolean } {
+  const v = String(s || '');
+  const passed = /通過|進出/.test(v);
+  const level: ResultLevel = /優勝/.test(v) ? '優勝' : /入賞/.test(v) ? '入賞' : passed ? '入賞' : /出場のみ/.test(v) ? '出場のみ' : '';
+  return { level, passed };
+}
+export function composeResult(level: ResultLevel, passed: boolean): string {
+  if (passed) return level === '優勝' ? '優勝・予選通過' : '予選通過';
+  return level;
+}
+// 結果を残したか（入賞・優勝・予選通過）。差がつくのは「出場のみ」との間だけ
+export const hasResult = (c: Contest) => { const r = parseResult(c.結果); return r.level === '入賞' || r.level === '優勝'; };
+export const isChampion = (c: Contest) => parseResult(c.結果).level === '優勝';
+export const passedPrelim = (c: Contest) => parseResult(c.結果).passed;
 
 // 日付タイルの見た目。
 // これからの大会＝種別の色（単発=青／予選=紫／決勝=金）。何の大会かが知りたい時期だから。

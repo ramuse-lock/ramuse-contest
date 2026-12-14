@@ -1,6 +1,6 @@
 import { IS_KID } from '../api';
 import { contests, tasks, today, past, ledger, families } from '../store';
-import { tasksOf, daysUntil, fmtMD, fmtDow, docsOf, taskIcon, taskAmount, taskAmountText, yen, MONEY_KINDS, contestStatus, participation, PARTICIPATION_LABEL, owedOf, num, famJa, ledgerIcon } from '../model';
+import { tasksOf, daysUntil, fmtMD, fmtDow, docsOf, taskIcon, taskAmount, taskAmountText, yen, MONEY_KINDS, contestStatus, participation, PARTICIPATION_LABEL, finalAdvanced, passedPrelim, owedOf, num, famJa, ledgerIcon } from '../model';
 import type { Task, Ledger } from '../types';
 import { Icon, Pill, TypeBadge, Glass, Check, SectionHead, Split } from '../ui';
 import { go } from '../router';
@@ -30,8 +30,9 @@ export function ContestDetail({ id }: { id: string }) {
   const d = daysUntil(c.開催日, today.value);
   const docs = docsOf(c);
   const status = contestStatus(c, ts, today.value);
-  const part = participation(c, ts);
-  const prelim = c.ラウンド === '決勝' && c.シリーズ名 ? past.value.find((x) => x.ラウンド === '予選' && x.シリーズ名 === c.シリーズ名 && x.結果) : null;
+  const part = participation(c, ts, contests.value);
+  const prelims = c.ラウンド === '決勝' && c.シリーズ名 ? past.value.filter((x) => x.ラウンド === '予選' && x.シリーズ名 === c.シリーズ名 && x.結果) : [];
+  const prelim = prelims.find(passedPrelim) || prelims[0] || null;
   return (
     <>
       <div class="back">
@@ -44,7 +45,7 @@ export function ContestDetail({ id }: { id: string }) {
         <div class="name">{c.コンテスト名}</div>
         <div class="tags">
           <TypeBadge round={c.ラウンド} />
-          {c.決勝ステータス === '進出決定' && <Pill tone="p-ok" icon="check_circle">進出決定</Pill>}
+          {finalAdvanced(c, contests.value) && <Pill tone="p-ok" icon="check_circle">進出決定</Pill>}
           {part !== 'confirmed' && <Pill tone="p-mu" icon={part === 'unentered' ? 'edit_note' : 'hourglass_empty'}>{PARTICIPATION_LABEL[part]}</Pill>}
           {!IS_KID && part === 'confirmed' && <Pill tone={status === '完了' ? 'p-mu' : status === '会計待ち' ? 'p-wn' : 'p-blue'}>{status}</Pill>}
           {c.部門 && <span>{c.部門}</span>}
